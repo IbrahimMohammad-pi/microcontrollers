@@ -1,5 +1,8 @@
 ORG 0x0000_0000
 
+Port_area           EQU 0x0001_0000
+LED_port            EQU 0x0
+Buttons             EQU 0x1
 
 LCD_BASE            EQU 0x0001_0100     ;# base address
 LCD_CLEAR           EQU 0b00_0000_0001

@@ -27,6 +27,7 @@ INCLUDE mhandler.s
 INCLUDE print_char.s
 INCLUDE read_clock_term.s
 INCLUDE clear_display.s
+INCLUDE read_button.s
 
 machine_stack_limit:
         defs 100

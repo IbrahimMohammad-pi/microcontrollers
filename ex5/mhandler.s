@@ -56,6 +56,7 @@ ecall_jump:
 defw ecall_0                            ;# Jump table of (code) pointers 
 defw read_clock_term
 defw clear_display
+defw read_button
 ecall_x:
         lw      ra, 0[sp]
         addi    sp, sp, 4

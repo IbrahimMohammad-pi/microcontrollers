@@ -1,0 +1,296 @@
+KMD
+00000000:             ; INCLUDE init.s 
+00000000:             ; INCLUDE header.s
+00000000:             ; ORG 0x0000_0000
+00000000:             ; LCD_BASE            EQU 0x0001_0100     ;# base address
+00000000:             ; LCD_CLEAR           EQU 0b00_0000_0001
+00000000:             ; LCD_DATA_PORT       EQU 0               ;# offset 0: data/status register
+00000000:             ; LCD_CTRL_PORT       EQU 1               ;# offset 1: control register
+00000000:             ; 
+00000000:             ; LCD_BUSY_MASK       EQU 0x80            ;# status bit7 = busy flag
+00000000:             ; LCD_PULSE_DELAY     EQU 10              ;# delay loop count (pulse stretch)
+00000000:             ; 
+00000000:             ; ;# Control bytes (Backlight ALWAYS ON)
+00000000:             ; ;# bits: [BL][E][RS][RW]
+00000000:             ; CTRL_READ_E1        EQU 0x0D            ;# 1101 = BL=1, E=1, RS=0, RW=1
+00000000:             ; CTRL_READ_E0        EQU 0x09            ;# 1001 = BL=1, E=0, RS=0, RW=1
+00000000:             ; CTRL_WRITE_DATA_E0  EQU 0x0A            ;# 1010 = BL=1, E=0, RS=1, RW=0
+00000000:             ; CTRL_WRITE_DATA_E1  EQU 0x0E            ;# 1110 = BL=1, E=1, RS=1, RW=0
+00000000:             ; initialise:
+00000000: 000103B7    ;         li      t2, LCD_BASE            ;# loading the lcd peripheral and clearing it.
+00000004: 10038393    ; 
+00000008: 00100293    ;         li      t0, LCD_CLEAR
+0000000C: 00539023    ;         sh      t0, [t2]
+00000010:             ; 
+00000010: 00000117    ;         la      sp, machine_stack_base  ;
+00000014: 16810113    ; 
+00000018: 000022B7    ;         li      t0, 0x0000_1800         ;# Load MPP mask - bits 12 & 11
+0000001C: 80028293    ; 
+00000020: 3002B073    ;         csrc    MSTATUS, t0             ;# Clear MPP bits in status
+00000024: 00000297    ;         la      t0, mhandler            ;# Point at trap handler code start
+00000028: 02028293    ; 
+0000002C: 30529073    ;         csrw    MTVEC, t0               ;# Save address in system CSR
+00000030: 34011073    ;         csrw    MSCRATCH, sp            ;# Copy ‘machine’ SP for use in handler
+00000034: 00040097    ;         la      ra, user_code           ;# Point at user code start
+00000038: FCC08093    ; 
+0000003C: 34109073    ;         csrw    MEPC, ra                ;# Save as ‘return address’
+00000040: 30200073    ;         mret                            ;# ‘Return’ to programme star
+00000044:             ; INCLUDE mhandler.s 
+00000044:             ; mhandler:
+00000044: 34011173    ;         csrrw   sp, MSCRATCH, sp        ;# Save User SP, get Machine SP
+00000048: FFC10113    ;         subi    sp, sp, 4               ;# Push working registers
+0000004C: 00112023    ;         sw      ra, [sp]                ;# Handy for later ’calls’
+00000050:             ; 
+00000050: 342022F3    ;         csrr    t0, MCAUSE              ;# Read why we came here
+00000054: 00F2F293    ;         andi    t0, t0, 0xF             ;# Cautious - guarantees in range
+00000058: 00000317    ;         la      t1, trap_table          ;# Pointer to table
+0000005C: 03430313    ; 
+00000060: 00229293    ;         slli    t0, t0, 2               ;# Multiply cause to word offset
+00000064: 00628333    ;         add     t1, t0, t1              ;# Index into table
+00000068: 00032303    ;         lw      t1, [t1]                ;# Get handler address
+0000006C: 000300E7    ;         jalr    t1                      ;# Call specific handler (RA is implicit)
+00000070:             ; 
+00000070:             ; trap_return:
+00000070: 341292F3    ;         csrrw   t0, MEPC, t0            ;# Find the trapping instruction PC
+00000074: 00428293    ;         addi    t0, t0, 4               ;# Correct to a return address
+00000078: 341292F3    ;         csrrw   t0, MEPC, t0            ;# swap back
+0000007C: 00012083    ;         lw      ra, 0[sp]
+00000080: 00410113    ;         addi    sp, sp, 4
+00000084: 34011173    ;         csrrw   sp, MSCRATCH, sp        ;# restore user sp into sp
+00000088: 30200073    ;         mret
+0000008C:             ; 
+0000008C:             ; trap_table:
+0000008C: 00000110    ; defw general_handler                    ;# Addresses of handler code
+00000090: 00000110    ; defw general_handler 
+00000094: 00000110    ; defw general_handler 
+00000098: 00000110    ; defw general_handler 
+0000009C: 00000110    ; defw general_handler 
+000000A0: 00000110    ; defw general_handler 
+000000A4: 00000110    ; defw general_handler 
+000000A8: 00000110    ; defw general_handler 
+000000AC: 000000CC    ; defw ecall_handler                      ;# this is the ecall
+000000B0: 00000110    ; defw general_handler
+000000B4: 00000110    ; defw general_handler
+000000B8: 00000110    ; defw general_handler
+000000BC: 00000110    ; defw general_handler
+000000C0: 00000110    ; defw general_handler
+000000C4: 00000110    ; defw general_handler
+000000C8: 00000110    ; defw general_handler                    ;# this is 15
+000000CC:             ; 
+000000CC:             ; ecall_handler:
+000000CC: FFC10113    ;         addi    sp, sp, -4
+000000D0: 00112023    ;         sw      ra, 0[sp]
+000000D4: 00400293    ;         li      t0, 4                   ;# Check argument is legitimate
+000000D8: 0258F663    ;         bgeu    a7, t0, ecall_x         ;# Out of range default
+000000DC: 00000297    ;         la      t0, ecall_jump          ;# Point at table
+000000E0: 02428293    ; 
+000000E4: 00289313    ;         slli    t1, a7, 2               ;# Calculate index (in words)
+000000E8: 006282B3    ;         add     t0, t0, t1 
+000000EC: 0002A283    ;         lw      t0, [t0]                ;# Load address of service routine
+000000F0: 000280E7    ;         jalr    t0                      ;# and jump to it.
+000000F4:             ; 
+000000F4: 00012083    ;         lw      ra, 0[sp]
+000000F8: 00410113    ;         addi    sp, sp, 4
+000000FC: 00008067    ;         ret
+00000100:             ; ecall_jump:
+00000100: 00000178    ; defw ecall_0                            ;# Jump table of (code) pointers 
+00000104:             ; ecall_x:
+00000104: 00012083    ;         lw      ra, 0[sp]
+00000108: 00410113    ;         addi    sp, sp, 4
+0000010C: 00008067    ;         ret
+00000110:             ; 
+00000110:             ; general_handler:
+00000110: 00008067    ;         ret
+00000114:             ; 
+00000114:             ; machine_stack_limit:
+00000114:             ;         defs 100
+00000178:             ; machine_stack_base:
+00000178:             ; INCLUDE print_char.s
+00000178:             ; ecall_0:
+00000178:             ; ;#-----------------------------------------------------
+00000178:             ; ;# Subroutine: print_character
+00000178:             ; ;#
+00000178:             ; ;# Purpose:
+00000178:             ; ;#   Print one character to LCD:
+00000178:             ; ;#     - poll busy flag (bit7 of status)
+00000178:             ; ;#     - then write data byte using enable pulse
+00000178:             ; ;#
+00000178:             ; ;# ABI:
+00000178:             ; ;#   Input   : a0 = character byte
+00000178:             ; ;#   Output  : none
+00000178:             ; ;#   Calls   : delay
+00000178:             ; ;#   Clobbers: a0, t0, t1, t2
+00000178:             ; ;#-----------------------------------------------------
+00000178:             ; 
+00000178:             ; print_character:
+00000178: FF810113    ;         addi    sp, sp, -8
+0000017C: 00A12023    ;         sw      a0, 0[sp]             ;# save character (a0 will be used for delay)
+00000180: 00112223    ;         sw      ra, 4[sp]             ;# save return address (we call delay)
+00000184:             ; 
+00000184: 000103B7    ;         li      t2, LCD_BASE          ;# t2 = base address for LCD MMIO
+00000188: 10038393    ; 
+0000018C:             ; 
+0000018C:             ; pc_wait_idle:
+0000018C:             ;         
+0000018C: 00900293    ;         li      t0, CTRL_READ_E0        ;# (1) Set read-control and enable bus (E=0)
+00000190: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+00000194:             ; 
+00000194: 00D00293    ;         li      t0, CTRL_READ_E1        ;# (2) Set read-control and enable bus (E=1)
+00000198: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+0000019C:             ; 
+0000019C: 00A00513    ;         li      a0, LCD_PULSE_DELAY     ;# (2a) stretch pulse
+000001A0: 054000EF    ;         call    delay
+000001A4:             ; 
+000001A4: 00038303    ;         lb      t1, LCD_DATA_PORT[t2]   ;# (3) read status byte
+000001A8:             ; 
+000001A8: 00900293    ;         li      t0, CTRL_READ_E0        ;# (4) disable bus (E=0), still read-control
+000001AC: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+000001B0:             ; 
+000001B0: 00A00513    ;         li      a0, LCD_PULSE_DELAY     ;# (5) separate pulses
+000001B4: 040000EF    ;         call    delay
+000001B8:             ; 
+000001B8: 08037313    ;         andi    t1, t1, LCD_BUSY_MASK   ;# (6) if busy (bit7=1) loop again
+000001BC: FC0318E3    ;         bnez    t1, pc_wait_idle
+000001C0:             ; 
+000001C0: 00A00293    ;         li      t0, CTRL_WRITE_DATA_E0  ;# (7) write-data mode, bus inactive (E=0)
+000001C4: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+000001C8:             ; 
+000001C8: 00012303    ;         lw      t1, 0[sp]               ;# (8) output character byte
+000001CC: 00638023    ;         sb      t1, LCD_DATA_PORT[t2]
+000001D0:             ; 
+000001D0: 00E00293    ;         li      t0, CTRL_WRITE_DATA_E1  ;# (9) enable bus (E=1) to latch data
+000001D4: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+000001D8:             ; 
+000001D8: 00A00513    ;         li      a0, LCD_PULSE_DELAY     ;# (9a) stretch pulse
+000001DC: 018000EF    ;         call    delay
+000001E0:             ; 
+000001E0: 00A00293    ;         li      t0, CTRL_WRITE_DATA_E0  ;# (10) disable bus (E=0)
+000001E4: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+000001E8:             ; 
+000001E8: 00412083    ;         lw      ra, 4[sp]
+000001EC: 00810113    ;         addi    sp, sp, 8
+000001F0:             ; 
+000001F0: 00008067    ;         ret
+000001F4:             ; 
+000001F4:             ; 
+000001F4:             ; ;#-----------------------------------------------------
+000001F4:             ; ;# Subroutine: delay
+000001F4:             ; ;#
+000001F4:             ; ;# Purpose:
+000001F4:             ; ;#   Busy-wait loop for timing.
+000001F4:             ; ;#
+000001F4:             ; ;# ABI:
+000001F4:             ; ;#   Input : a0 = iteration count
+000001F4:             ; ;#   Output: none
+000001F4:             ; ;#   Clobbers: a0
+000001F4:             ; ;#-----------------------------------------------------
+000001F4:             ; 
+000001F4:             ; delay:
+000001F4: FFF50513    ;         addi    a0, a0, -1
+000001F8: FE051EE3    ;         bnez    a0, delay
+000001FC: 00008067    ;         ret
+00000200:             ; 
+00000200:             ; 
+00040000:             ; ORG 0x0004_0000 
+00040000:             ; user_code:
+00040000: 00000117    ;         la      sp, stack_base        ;# initialise stack pointer
+00040004: 0C810113    ; 
+00040008:             ; 
+00040008:             ; main:
+00040008: 00000517    ;         la      a0, string1           ;# a0 = &string1
+0004000C: 0C050513    ; 
+00040010: 014000EF    ;         call    print_string
+00040014:             ; 
+00040014: 00000517    ;         la      a0, string2           ;# a0 = &string2
+00040018: 0C050513    ; 
+0004001C: 008000EF    ;         call    print_string
+00040020:             ; 
+00040020:             ; halt:
+00040020: 0000006F    ;         j       halt                  ;# stop here (idle forever)
+00040024:             ; 
+00040024:             ; 
+00040024:             ; ;#-----------------------------------------------------
+00040024:             ; ;# Subroutine: print_string
+00040024:             ; ;# Input : a0 = address of NUL-terminated string
+00040024:             ; ;# Calls : print_character
+00040024:             ; ;# Notes : uses s2 to hold pointer so it survives calls
+00040024:             ; ;#-----------------------------------------------------
+00040024:             ; 
+00040024:             ; 
+00040024:             ; print_string:
+00040024: FF410113    ;         addi    sp, sp, -12
+00040028: 00112423    ;         sw      ra, 8[sp]
+0004002C: 01212223    ;         sw      s2, 4[sp]             ;# preserve callee-saved register
+00040030: 01112023    ;         sw      a7, 0[sp]
+00040034:             ; 
+00040034: 00050913    ;         mv      s2, a0                ;# s2 = pointer to current character
+00040038: 0100006F    ;         j       ps_1
+0004003C:             ; 
+0004003C:             ; ps_loop:
+0004003C: 00000893    ;         li      a7, 0
+00040040: 00000073    ;         ecall                           ;#actually printing the character
+00040044: 00190913    ;         addi    s2, s2, 1             ;# advance pointer
+00040048:             ; ps_1:
+00040048: 00090503    ;         lb      a0, 0[s2]             ;# load next character
+0004004C: FE0518E3    ;         bnez    a0, ps_loop           ;# stop at '\0'
+00040050:             ;         
+00040050: 00012883    ;         lw      a7, 0[sp]
+00040054: 00412903    ;         lw      s2, 4[sp]
+00040058: 00812083    ;         lw      ra, 8[sp]
+0004005C: 00C10113    ;         addi    sp, sp, 12
+00040060: 00008067    ;         ret
+00040064:             ; 
+00040064:             ; ;#-----------------------------------------------------
+00040064:             ; ;# Stack + data
+00040064:             ; ;#-----------------------------------------------------
+00040064:             ; 
+00040064:             ; stack_limit:
+00040064:             ;         defs    100
+000400C8:             ; stack_base:
+000400C8:             ; 
+000400C8:             ; string1:
+000400C8: 48 65 6C 6C ;         defb    "Hello world\0"
+000400CC: 6F 20 77 6F ; 
+000400D0: 72 6C 64 00 ; 
+000400D4:             ; 
+000400D4:             ; string2:
+000400D4: 53 74 72 69 ;         defb    "String 2\0"
+000400D8: 6E 67 20 32 ; 
+000400DC: 00          ; 
+000400DD:             ; 
+
+Symbol Table: Labels
+: LCD_BASE                          00010100  Value
+: LCD_CLEAR                         00000001  Value
+: LCD_DATA_PORT                     00000000  Value
+: LCD_CTRL_PORT                     00000001  Value
+: LCD_BUSY_MASK                     00000080  Value
+: LCD_PULSE_DELAY                   0000000A  Value
+: CTRL_READ_E1                      0000000D  Value
+: CTRL_READ_E0                      00000009  Value
+: CTRL_WRITE_DATA_E0                0000000A  Value
+: CTRL_WRITE_DATA_E1                0000000E  Value
+: initialise                        00000000  Label
+: mhandler                          00000044  Label
+: trap_return                       00000070  Label
+: trap_table                        0000008C  Label
+: ecall_handler                     000000CC  Label
+: ecall_jump                        00000100  Label
+: ecall_x                           00000104  Label
+: general_handler                   00000110  Label
+: machine_stack_limit               00000114  Label
+: machine_stack_base                00000178  Label
+: ecall_0                           00000178  Label
+: print_character                   00000178  Label
+: pc_wait_idle                      0000018C  Label
+: delay                             000001F4  Label
+: user_code                         00040000  Label
+: main                              00040008  Label
+: halt                              00040020  Label
+: print_string                      00040024  Label
+: ps_loop                           0004003C  Label
+: ps_1                              00040048  Label
+: stack_limit                       00040064  Label
+: stack_base                        000400C8  Label
+: string1                           000400C8  Label
+: string2                           000400D4  Label

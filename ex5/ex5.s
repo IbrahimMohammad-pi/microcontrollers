@@ -28,9 +28,9 @@ main_loop:
         ecall
         beqz    a0, main_loop           ; no tick yet
 
-        addi    s0, s0, 1               ; increment binary count
         mv      a0, s0
-        call    bcd_convert             ; convert to packed BCD in a0
+        call    bcd_increment
+        mv      s0, a0
 
         call    lcd_clear_display
         call    print_hex_32
@@ -137,34 +137,70 @@ phd_out:
         addi    sp, sp, 8
         ret
 
-;-------------------------------------------------------------------------------
-; Convert unsigned binary value in A0 into packed BCD, returned in A0
-; Corrupts T0-T4
-;-------------------------------------------------------------------------------
-bcd_convert:
-        la      t0, dec_table
-        mv      t1, zero
-        li      t3, 1
-        j       bcd_loop_in
+; -----------------------------------------------------
+; bcd_increment
+; Input : a0 = 8-digit packed BCD
+; Output: a0 = a0 + 1 in packed BCD
+; Wraps 99999999 -> 00000000
+; Corrupts t0-t2 UNROLLED LOOP
+; -----------------------------------------------------
+bcd_increment:
+        addi    a0, a0, 1
 
-bcd_loop:
-        divu    t4, a0, t2
-        remu    a0, a0, t2
-        add     t1, t1, t4
-        slli    t1, t1, 4
-        addi    t0, t0, 4
+        andi    t0, a0, 0xF
+        li      t1, 10
+        bltu    t0, t1, bcdi_out
+        addi    a0, a0, 0x6
 
-bcd_loop_in:
-        lw      t2, [t0]
-        bne     t2, t3, bcd_loop
+        andi    t0, a0, 0xF0
+        li      t1, 0xA0
+        bltu    t0, t1, bcdi_out
+        addi    a0, a0, 0x60
 
-bcd_out:
-        add     a0, t1, a0
+        li      t2, 0xF00
+        and     t0, a0, t2
+        li      t1, 0xA00
+        bltu    t0, t1, bcdi_out
+        li      t2, 0x600
+        add     a0, a0, t2
+
+        li      t2, 0xF000
+        and     t0, a0, t2
+        li      t1, 0xA000
+        bltu    t0, t1, bcdi_out
+        li      t2, 0x6000
+        add     a0, a0, t2
+
+        li      t2, 0xF0000
+        and     t0, a0, t2
+        li      t1, 0xA0000
+        bltu    t0, t1, bcdi_out
+        li      t2, 0x60000
+        add     a0, a0, t2
+
+        li      t2, 0xF00000
+        and     t0, a0, t2
+        li      t1, 0xA00000
+        bltu    t0, t1, bcdi_out
+        li      t2, 0x600000
+        add     a0, a0, t2
+
+        li      t2, 0xF000000
+        and     t0, a0, t2
+        li      t1, 0xA000000
+        bltu    t0, t1, bcdi_out
+        li      t2, 0x6000000
+        add     a0, a0, t2
+
+        li      t2, 0xF0000000
+        and     t0, a0, t2
+        li      t1, 0xA0000000
+        bltu    t0, t1, bcdi_out
+        li      t2, 0x60000000
+        add     a0, a0, t2
+
+bcdi_out:
         ret
-
-dec_table:
-        defw    1000000000, 100000000, 10000000, 1000000
-        defw    100000, 10000, 1000, 100, 10, 1
 
 ; -----------------------------------------------------
 ; Stack

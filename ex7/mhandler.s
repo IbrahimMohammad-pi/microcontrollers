@@ -143,7 +143,10 @@ external_interrupt_handler:
         ; test timer request bit here
         call    handle_timer_irq
 
-        ; acknowledge timer request here
+        ; Acknowledge the timer source so the level interrupt can drop.
+        li      t2, CLOCK_BASE
+        li      t3, 0x10
+        sw      t3, CLOCK_CLEAR[t2]
 
         lw      t6, 0[sp]
         lw      t5, 4[sp]

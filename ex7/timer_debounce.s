@@ -131,22 +131,14 @@ scan_keyboard:
         li      t3, 0                   ; final raw key mask
 
 scan_row_loop:
-        li      t4, ROW_MASK
-        sw      t4, PIO_CLEAR[t0]       ; clear all rows
-
         sw      t1, PIO_SET[t0]         ; activate current row
 
-        ; Let the previous row release before sampling the columns.
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
         nop
         nop
 
         lw      t4, PIO_DATA[t0]        ; read columns
+        sw      t1, PIO_CLEAR[t0]       ; disable row early; release is slow
+
         srli    t4, t4, 12              ; columns 12..15 -> bits 0..3
         andi    t4, t4, 0xF
 

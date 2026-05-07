@@ -29,6 +29,7 @@ initialise:
         sw      t0, CLOCK_MODULUS[t2]   ;#setting the limit to the clock. 
 
         la      sp, machine_stack_base  
+        call    init_keyboard
 
         li      t0, 0x1800         ; MPP bits only
         csrrc   zero, MSTATUS, t0  ; clear MPP -> 00 (U-mode on mret, if U exists)
@@ -54,7 +55,7 @@ INCLUDE read_button.s
 INCLUDE timer_debounce.s
 
 machine_stack_limit:
-        defs 100
+        defs 500
 machine_stack_base:
 
 ORG 0x0004_0000 

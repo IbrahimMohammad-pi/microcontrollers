@@ -1,0 +1,115 @@
+;#-----------------------------------------------------
+;# clear_display.s
+;#
+;# Purpose:
+;#   Clear an HD44780 LCD by sending command 0x01.
+;#
+;# Notes:
+;#   - Uses busy-flag polling before writing command
+;#   - Assumes LCD is already initialized
+;#   - Backlight always on
+;#-----------------------------------------------------
+
+
+
+;#-----------------------------------------------------
+;# Subroutine: clear_display
+;# 
+;# Purpose:
+;#   Send HD44780 "clear display" command (0x01)
+;#
+;# ABI:
+;#   Input   : none
+;#   Output  : none
+;#   Clobbers: a0
+;#-----------------------------------------------------
+clear_display:
+        addi    sp, sp, -4
+        sw      ra, 0[sp]
+
+        li      a0, LCD_CLEAR
+        call    write_command
+
+        lw      ra, 0[sp]
+        addi    sp, sp, 4
+        ret
+
+
+;#-----------------------------------------------------
+;# Subroutine: write_command
+;#
+;# Purpose:
+;#   Write one command byte to LCD:
+;#     - poll busy flag
+;#     - write command byte with enable pulse
+;#
+;# ABI:
+;#   Input   : a0 = command byte
+;#   Output  : none
+;#   Calls   : delay
+;#   Clobbers: a0, t0, t1, t2
+;#-----------------------------------------------------
+write_command:
+        addi    sp, sp, -8
+        sw      a0, 0[sp]
+        sw      ra, 4[sp]
+
+        li      t2, LCD_BASE
+
+wc_wait_idle:
+        li      t0, CTRL_READ_E0
+        sb      t0, LCD_CTRL_PORT[t2]
+
+        li      t0, CTRL_READ_E1
+        sb      t0, LCD_CTRL_PORT[t2]
+
+        li      a0, LCD_PULSE_DELAY
+        call    lcd_delay_1
+
+        lb      t1, LCD_DATA_PORT[t2]
+
+        li      t0, CTRL_READ_E0
+        sb      t0, LCD_CTRL_PORT[t2]
+
+        li      a0, LCD_PULSE_DELAY
+        call    lcd_delay_1
+
+        li      t0, LCD_BUSY_MASK
+        and     t1, t1, t0
+        bnez    t1, wc_wait_idle
+
+        li      t0, CTRL_WRITE_CMD_E0
+        sb      t0, LCD_CTRL_PORT[t2]
+
+        lw      t1, 0[sp]
+        sb      t1, LCD_DATA_PORT[t2]
+
+        li      t0, CTRL_WRITE_CMD_E1
+        sb      t0, LCD_CTRL_PORT[t2]
+
+        li      a0, LCD_PULSE_DELAY
+        call    lcd_delay_1
+
+        li      t0, CTRL_WRITE_CMD_E0
+        sb      t0, LCD_CTRL_PORT[t2]
+
+        lw      ra, 4[sp]
+        addi    sp, sp, 8
+        ret
+
+
+;#-----------------------------------------------------
+;# Subroutine: lcd_delay_1
+;#
+;# Purpose:
+;#   Busy-wait loop for timing.
+;#
+;# ABI:
+;#   Input   : a0 = iteration count
+;#   Output  : none
+;#   Clobbers: a0
+;#-----------------------------------------------------
+lcd_delay_1:
+        addi    a0, a0, -1
+        bnez    a0, lcd_delay_1
+        ret

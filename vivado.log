@@ -3,27 +3,27 @@
 # SW Build 5076996 on Wed May 22 18:36:09 MDT 2024
 # IP Build 5075265 on Wed May 22 21:45:21 MDT 2024
 # SharedData Build 5076995 on Wed May 22 18:29:18 MDT 2024
-# Start of session at: Mon Mar  2 14:14:05 2026
-# Process ID: 248106
+# Start of session at: Thu Apr  9 15:08:47 2026
+# Process ID: 1539381
 # Current directory: /home/m99326im/GitRepos/Year2/microcontrollers
-# Command line: vivado -mode batch -source /tmp/load_riscv_board.qXkcYd.tcl
+# Command line: vivado -mode batch -source /tmp/load_riscv_board.uL6R8P.tcl
 # Log file: /home/m99326im/GitRepos/Year2/microcontrollers/vivado.log
 # Journal file: /home/m99326im/GitRepos/Year2/microcontrollers/vivado.jou
-# Running On        :e-c11kilf90024
+# Running On        :e-c11kilf90019
 # Platform          :Ubuntu
 # Operating System  :Ubuntu 24.04.4 LTS
 # Processor Detail  :Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz
-# CPU Frequency     :4300.364 MHz
+# CPU Frequency     :4299.957 MHz
 # CPU Physical cores:6
 # CPU Logical cores :12
-# Host memory       :33514 MB
+# Host memory       :33480 MB
 # Swap memory       :8589 MB
-# Total Virtual     :42103 MB
-# Available Virtual :36865 MB
+# Total Virtual     :42070 MB
+# Available Virtual :34586 MB
 #-----------------------------------------------------------
-source /tmp/load_riscv_board.qXkcYd.tcl
+source /tmp/load_riscv_board.uL6R8P.tcl
 # open_hw_manager
-open_hw_manager: Time (s): cpu = 00:00:06 ; elapsed = 00:00:08 . Memory (MB): peak = 1434.992 ; gain = 117.926 ; free physical = 18830 ; free virtual = 34815
+open_hw_manager: Time (s): cpu = 00:00:06 ; elapsed = 00:00:07 . Memory (MB): peak = 1387.281 ; gain = 25.840 ; free physical = 14393 ; free virtual = 32696
 # connect_hw_server -allow_non_jtag 
 INFO: [Labtools 27-2285] Connecting to hw_server url TCP:localhost:3121
 INFO: [Labtools 27-2222] Launching hw_server...
@@ -48,7 +48,7 @@ INFO: [Labtools 27-2221] Launch Output:
 
 
 # open_hw_target 
-INFO: [Labtoolstcl 44-466] Opening hw_target localhost:3121/xilinx_tcf/Xilinx/0NK46A
+INFO: [Labtoolstcl 44-466] Opening hw_target localhost:3121/xilinx_tcf/Xilinx/00NK4SA
 # set_property PROGRAM.FILE {/cadtools5/questa_custom/bin/..//resource/comp22711/bitfiles/top.bit} [get_hw_devices xc7s50_0] 
 # current_hw_device [get_hw_devices xc7s50_0] 
 # refresh_hw_device -update_hw_probes false [lindex [get_hw_devices xc7s50_0] 0] 
@@ -60,4 +60,4 @@ INFO: [Labtools 27-1434] Device xc7s50 (JTAG device index = 0) is programmed wit
 INFO: [Labtools 27-3164] End of startup status: HIGH
 # refresh_hw_device [lindex [get_hw_devices xc7s50_0] 0]
 INFO: [Labtools 27-1434] Device xc7s50 (JTAG device index = 0) is programmed with a design that has no supported debug core(s) in it.
-INFO: [Common 17-206] Exiting Vivado at Mon Mar  2 14:14:33 2026...
+INFO: [Common 17-206] Exiting Vivado at Thu Apr  9 15:09:06 2026...

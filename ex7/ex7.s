@@ -1,5 +1,6 @@
 INCLUDE init.s
 
+
         la      sp, stack_base          ; initialise stack pointer
 
 
@@ -11,7 +12,7 @@ main_loop:
         beqz    a0, no_key_available
         li      a7, 0
         ecall 
-        
+
 
 no_key_available
 

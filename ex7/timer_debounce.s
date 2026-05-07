@@ -136,6 +136,13 @@ scan_row_loop:
 
         sw      t1, PIO_SET[t0]         ; activate current row
 
+        ; Let the previous row release before sampling the columns.
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
         nop
         nop
 

@@ -547,7 +547,7 @@ KMD
 00040128:             ; ; Input : a0 = 8-digit packed BCD
 00040128:             ; ; Output: a0 = a0 + 1 in packed BCD
 00040128:             ; ; Wraps 99999999 -> 00000000
-00040128:             ; ; Corrupts t0-t2
+00040128:             ; ; Corrupts t0-t2 UNROLLED LOOP
 00040128:             ; ; -----------------------------------------------------
 00040128:             ; bcd_increment:
 00040128: 00150513    ;         addi    a0, a0, 1

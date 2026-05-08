@@ -1,67 +1,65 @@
+;#-----------------------------------------------------
+;# File: mhandler.s
+;#
+;# Purpose:
+;#   Machine-mode trap handler for Exercise 5.
+;#   Dispatches user ECALL services through a checked jump table.
+;#
+;# ECALL services:
+;#   a7 = 0  print one character from a0
+;#   a7 = 1  read clock terminal bit, returns a0 = 0/1
+;#   a7 = 2  clear LCD display
+;#   a7 = 3  read buttons, returns a0 = button state
+;#
+;# Notes:
+;#   - This exercise only expects synchronous ECALL traps.
+;#   - MSCRATCH holds the machine stack pointer while user code runs.
+;#   - The handler saves user ra because service calls overwrite ra.
+;#   - Clobbers t0 and a7; service routines may clobber their own temporaries.
+;#-----------------------------------------------------
+
+CAUSE_USER_ECALL   EQU 8
+ECALL_COUNT        EQU 4
+WORD_SHIFT         EQU 2
+INSTRUCTION_BYTES  EQU 4
+
+
 mhandler:
-        csrrw   sp, MSCRATCH, sp        ;# Save User SP, get Machine SP
-        subi    sp, sp, 4               ;# Push working registers
-        sw      ra, [sp]                ;# Handy for later ’calls’
+        csrrw   sp, MSCRATCH, sp        ;# Swap user SP for machine SP
+        addi    sp, sp, -4
+        sw      ra, 0[sp]                ;# Preserve user return address
 
-        csrr    t0, MCAUSE              ;# Read why we came here
-        andi    t0, t0, 0xF             ;# Cautious - guarantees in range
-        la      t1, trap_table          ;# Pointer to table
-        slli    t0, t0, 2               ;# Multiply cause to word offset
-        add     t1, t0, t1              ;# Index into table
-        lw      t1, [t1]                ;# Get handler address
-        jalr    t1                      ;# Call specific handler (RA is implicit)
-
-trap_return:
-        csrrw   t0, MEPC, t0            ;# Find the trapping instruction PC
-        addi    t0, t0, 4               ;# Correct to a return address
-        csrrw   t0, MEPC, t0            ;# swap back
-        lw      ra, 0[sp]
-        addi    sp, sp, 4
-        csrrw   sp, MSCRATCH, sp        ;# restore user sp into sp
-        mret
-
-trap_table:
-defw general_handler                    ;# Addresses of handler code
-defw general_handler 
-defw general_handler 
-defw general_handler 
-defw general_handler 
-defw general_handler 
-defw general_handler 
-defw general_handler 
-defw ecall_handler                      ;# this is the ecall
-defw general_handler
-defw general_handler
-defw general_handler
-defw general_handler
-defw general_handler
-defw general_handler
-defw general_handler                    ;# this is 15
+        csrr    t0, MCAUSE
+        xori    t0, t0, CAUSE_USER_ECALL ;# Zero only for U-mode ECALL
+        bnez    t0, general_handler
 
 ecall_handler:
-        addi    sp, sp, -4
-        sw      ra, 0[sp]
-        li      t0, 5                   ;# Check argument is legitimate
-        bgeu    a7, t0, ecall_x         ;# Out of range default
-        la      t0, ecall_jump          ;# Point at table
-        slli    t1, a7, 2               ;# Calculate index (in words)
-        add     t0, t0, t1 
-        lw      t0, [t0]                ;# Load address of service routine
-        jalr    t0                      ;# and jump to it.
+        li      t0, ECALL_COUNT
+        bgeu    a7, t0, trap_return      ;# Ignore unknown services safely
+
+        la      t0, ecall_jump
+        slli    a7, a7, WORD_SHIFT       ;# Convert service number to word offset
+        add     t0, t0, a7
+        lw      t0, 0[t0]
+        jalr    t0                       ;# Service returns to trap_return
+
+trap_return:
+        csrr    t0, MEPC
+        addi    t0, t0, INSTRUCTION_BYTES
+        csrw    MEPC, t0
 
         lw      ra, 0[sp]
         addi    sp, sp, 4
-        ret
+        csrrw   sp, MSCRATCH, sp
+        mret
+
+
 ecall_jump:
-defw ecall_0                            ;# Jump table of (code) pointers 
+defw ecall_0
 defw read_clock_term
 defw clear_display
 defw read_button
-ecall_x:
-        lw      ra, 0[sp]
-        addi    sp, sp, 4
-        ret
+
 
 general_handler:
-        ret
-
+        j       trap_return

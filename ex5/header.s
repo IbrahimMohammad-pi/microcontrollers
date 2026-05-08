@@ -1,5 +1,9 @@
 ORG 0x0000_0000
 
+USER_CODE_BASE      EQU 0x0004_0000
+MACHINE_STACK_SIZE  EQU 100
+MSTATUS_MPP_MASK    EQU 0x0000_1800     ;# MSTATUS bits 12:11 select previous privilege
+
 Port_area           EQU 0x0001_0000
 LED_port            EQU 0x0
 Buttons             EQU 0x1

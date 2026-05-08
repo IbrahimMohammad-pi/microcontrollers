@@ -13,33 +13,6 @@
 
 INCLUDE init.s
 
-;# Masks, limits, and correction values for each packed-BCD digit.
-;# When a digit reaches A, adding 6 carries it into the next BCD nibble.
-BCD_MASK_0          EQU 0x0000000F
-BCD_LIMIT_0         EQU 0x0000000A
-BCD_FIX_0           EQU 0x00000006
-BCD_MASK_1          EQU 0x000000F0
-BCD_LIMIT_1         EQU 0x000000A0
-BCD_FIX_1           EQU 0x00000060
-BCD_MASK_2          EQU 0x00000F00
-BCD_LIMIT_2         EQU 0x00000A00
-BCD_FIX_2           EQU 0x00000600
-BCD_MASK_3          EQU 0x0000F000
-BCD_LIMIT_3         EQU 0x0000A000
-BCD_FIX_3           EQU 0x00006000
-BCD_MASK_4          EQU 0x000F0000
-BCD_LIMIT_4         EQU 0x000A0000
-BCD_FIX_4           EQU 0x00060000
-BCD_MASK_5          EQU 0x00F00000
-BCD_LIMIT_5         EQU 0x00A00000
-BCD_FIX_5           EQU 0x00600000
-BCD_MASK_6          EQU 0x0F000000
-BCD_LIMIT_6         EQU 0x0A000000
-BCD_FIX_6           EQU 0x06000000
-BCD_MASK_7          EQU 0xF0000000
-BCD_LIMIT_7         EQU 0xA0000000
-BCD_FIX_7           EQU 0x60000000
-
         la      sp, stack_base          ; initialise stack pointer
 
         li      s0, STOPWATCH_START     ; s0 = stopwatch count in packed BCD
@@ -172,60 +145,61 @@ phd_out:
 ; Output: a0 = a0 + 1 in packed BCD
 ; Wraps 99999999 -> 00000000
 ; Corrupts t0-t2 UNROLLED LOOP
+; Pattern per nibble: test F..., compare with A..., add 6... on carry
 ; -----------------------------------------------------
 bcd_increment:
         addi    a0, a0, 1
 
-        andi    t0, a0, BCD_MASK_0
-        li      t1, BCD_LIMIT_0
+        andi    t0, a0, 0xF
+        li      t1, 10
         bltu    t0, t1, bcdi_out
-        addi    a0, a0, BCD_FIX_0
+        addi    a0, a0, 0x6
 
-        andi    t0, a0, BCD_MASK_1
-        li      t1, BCD_LIMIT_1
+        andi    t0, a0, 0xF0
+        li      t1, 0xA0
         bltu    t0, t1, bcdi_out
-        addi    a0, a0, BCD_FIX_1
+        addi    a0, a0, 0x60
 
-        li      t2, BCD_MASK_2
+        li      t2, 0xF00
         and     t0, a0, t2
-        li      t1, BCD_LIMIT_2
+        li      t1, 0xA00
         bltu    t0, t1, bcdi_out
-        li      t2, BCD_FIX_2
+        li      t2, 0x600
         add     a0, a0, t2
 
-        li      t2, BCD_MASK_3
+        li      t2, 0xF000
         and     t0, a0, t2
-        li      t1, BCD_LIMIT_3
+        li      t1, 0xA000
         bltu    t0, t1, bcdi_out
-        li      t2, BCD_FIX_3
+        li      t2, 0x6000
         add     a0, a0, t2
 
-        li      t2, BCD_MASK_4
+        li      t2, 0xF0000
         and     t0, a0, t2
-        li      t1, BCD_LIMIT_4
+        li      t1, 0xA0000
         bltu    t0, t1, bcdi_out
-        li      t2, BCD_FIX_4
+        li      t2, 0x60000
         add     a0, a0, t2
 
-        li      t2, BCD_MASK_5
+        li      t2, 0xF00000
         and     t0, a0, t2
-        li      t1, BCD_LIMIT_5
+        li      t1, 0xA00000
         bltu    t0, t1, bcdi_out
-        li      t2, BCD_FIX_5
+        li      t2, 0x600000
         add     a0, a0, t2
 
-        li      t2, BCD_MASK_6
+        li      t2, 0xF000000
         and     t0, a0, t2
-        li      t1, BCD_LIMIT_6
+        li      t1, 0xA000000
         bltu    t0, t1, bcdi_out
-        li      t2, BCD_FIX_6
+        li      t2, 0x6000000
         add     a0, a0, t2
 
-        li      t2, BCD_MASK_7
+        li      t2, 0xF0000000
         and     t0, a0, t2
-        li      t1, BCD_LIMIT_7
+        li      t1, 0xA0000000
         bltu    t0, t1, bcdi_out
-        li      t2, BCD_FIX_7
+        li      t2, 0x60000000
         add     a0, a0, t2
 
 bcdi_out:

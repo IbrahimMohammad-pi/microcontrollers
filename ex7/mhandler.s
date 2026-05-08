@@ -15,8 +15,7 @@ dispatch_exception:
         j       trap_return_exception   ; preserve previous "skip exception" behaviour
 
 dispatch_interrupt:
-        slli    t0, t0, 1               ; clear interrupt flag without aliasing cause
-        srli    t0, t0, 1
+        andi    t0, t0, 0x7FF           ; strip interrupt flag, keep standard cause bits
         li      t1, 11                  ; machine external interrupt
         beq     t0, t1, external_interrupt_handler
         j       trap_return_interrupt
@@ -47,10 +46,9 @@ trap_restore:
 ; Bounded service jump table: a7 must be 0..4 before indexing.
 ; -----------------------------------------------------
 ecall_handler:
-        li      t0, 5
-        bgeu    a7, t0, trap_return_exception
-
+        li      t1, 5
         la      t0, ecall_jump
+        bgeu    a7, t1, trap_return_exception
         slli    t1, a7, 2
         add     t0, t0, t1
         lw      t0, [t0]
@@ -72,11 +70,11 @@ defw read_key                 ; a7 = 4
 external_interrupt_handler:
         li      t0, INTERRUPT_CONTROLLER_BASE
         lw      t1, INTERRUPT_REQUESTS[t0]
+        li      t0, CLOCK_BASE
         andi    t1, t1, 0x10
         beqz    t1, trap_return_interrupt
 
         ; Clear the level source before scanning so a later tick can repend.
-        li      t0, CLOCK_BASE
         li      t1, 0x10
         sw      t1, CLOCK_CLEAR[t0]
 

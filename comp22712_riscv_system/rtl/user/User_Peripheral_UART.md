@@ -284,3 +284,116 @@ This divides Arduino 5 V down to about 3.33 V:
 ```text
 5V * 20k / (10k + 20k) = 3.33V
 ```
+
+## Questa Simulation
+
+`User_Testbench.sv` is set up to test the UART before you synthesize or connect
+the Arduino. In Questa, compile the user RTL and simulate `User_Testbench`.
+
+The testbench checks:
+
+```text
+1. Reset state and pin directions
+2. Internal loopback using CONTROL[0]
+3. TX serial waveform on port_out[24]
+4. RX serial input driven into port_in[23]
+5. Sticky tx_write_busy error and CONTROL bit 16 clear command
+```
+
+The console should end with:
+
+```text
+PASS: User_Peripheral UART basic tests passed
+```
+
+If you see a `FAIL:` line, start with the first failure printed. Later failures
+can be side effects of the first one.
+
+Useful waveform signals to add:
+
+```text
+/User_Testbench/clk
+/User_Testbench/reset
+/User_Testbench/read
+/User_Testbench/write
+/User_Testbench/address
+/User_Testbench/data_in
+/User_Testbench/data_out
+/User_Testbench/port_in
+/User_Testbench/port_out
+/User_Testbench/port_direction
+/User_Testbench/irq
+/User_Testbench/DUT/control
+/User_Testbench/DUT/status
+/User_Testbench/DUT/tx_pin
+/User_Testbench/DUT/rx_pin
+/User_Testbench/DUT/tx_hold
+/User_Testbench/DUT/tx_pending
+/User_Testbench/DUT/tx_core_ready
+/User_Testbench/DUT/tx_core_valid
+/User_Testbench/DUT/rx_data
+/User_Testbench/DUT/rx_valid
+/User_Testbench/DUT/rx_read
+/User_Testbench/DUT/rx_overrun
+/User_Testbench/DUT/tx_write_busy
+```
+
+For the TX helper module, add:
+
+```text
+/User_Testbench/DUT/uart_tx_inst/state
+/User_Testbench/DUT/uart_tx_inst/clk_cnt
+/User_Testbench/DUT/uart_tx_inst/data_cnt
+/User_Testbench/DUT/uart_tx_inst/data_r
+/User_Testbench/DUT/uart_tx_inst/sig_r
+/User_Testbench/DUT/uart_tx_inst/ready_r
+```
+
+For the RX helper module, add:
+
+```text
+/User_Testbench/DUT/uart_rx_inst/state
+/User_Testbench/DUT/uart_rx_inst/clk_cnt
+/User_Testbench/DUT/uart_rx_inst/data_cnt
+/User_Testbench/DUT/uart_rx_inst/data_tmp_r
+/User_Testbench/DUT/uart_rx_inst/data_r
+/User_Testbench/DUT/uart_rx_inst/valid_r
+/User_Testbench/DUT/uart_rx_inst/sig_r
+```
+
+What to look for:
+
+```text
+Reset:
+  port_direction[24] should be 0.
+  port_direction[23] should be 1.
+  port_out[24] should idle high.
+  STATUS[0] should be 1.
+
+Loopback:
+  CONTROL[0] should become 1.
+  rx_pin should follow tx_pin internally.
+  After TX sends 0x55, rx_valid should rise.
+  Reading RXDATA should clear rx_valid.
+
+TX waveform:
+  port_out[24] should idle high.
+  It should go low for one start bit.
+  Then it should output 8 data bits, least-significant bit first.
+  Then it should return high for the stop bit.
+
+RX injection:
+  port_in[23] should be driven low for a start bit by the testbench.
+  rx_pin should follow port_in[23] when loopback is disabled.
+  rx_valid should rise after the stop bit.
+  RXDATA[7:0] should match the injected byte.
+
+Sticky error:
+  Writing TXDATA while STATUS[0] is 0 should set STATUS[4].
+  Writing CONTROL with bit 16 set should clear STATUS[4].
+```
+
+Yes, you should analyse waveforms. The console tells you whether the tests
+passed, but the waveform tells you why. The most important signals are
+`port_out[24]`, `port_in[23]`, `tx_pin`, `rx_pin`, `status`, and the two FSM
+`state` signals inside `uart_tx_inst` and `uart_rx_inst`.

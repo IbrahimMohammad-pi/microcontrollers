@@ -168,6 +168,10 @@ always_ff @(posedge clk) begin
       rx_overrun <= 1'b1;
     end
 
+    if (tx_core_valid) begin
+      tx_pending <= 1'b0;
+    end
+
     if (write_txdata) begin
       if (tx_ready) begin
         tx_hold    <= data_in[7:0];
@@ -177,9 +181,6 @@ always_ff @(posedge clk) begin
       else begin
         tx_write_busy <= 1'b1;
       end
-    end
-    else if (tx_core_valid) begin
-      tx_pending <= 1'b0;
     end
   end
 end

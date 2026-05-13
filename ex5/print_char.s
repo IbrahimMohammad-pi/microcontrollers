@@ -1,4 +1,12 @@
-ecall_0:
+;#-----------------------------------------------------
+;# File: print_char.s
+;#
+;# Purpose:
+;#   ECALL service for writing one character to the HD44780 LCD.
+;#   The service waits until the LCD is idle, then writes the byte in a0.
+;#-----------------------------------------------------
+
+
 ;#-----------------------------------------------------
 ;# Subroutine: print_character
 ;#
@@ -13,7 +21,6 @@ ecall_0:
 ;#   Calls   : delay
 ;#   Clobbers: a0, t0, t1, t2
 ;#-----------------------------------------------------
-
 print_character:
         addi    sp, sp, -8
         sw      a0, 0[sp]             ;# save character (a0 will be used for delay)
@@ -22,7 +29,6 @@ print_character:
         li      t2, LCD_BASE          ;# t2 = base address for LCD MMIO
 
 pc_wait_idle:
-        
         li      t0, CTRL_READ_E0        ;# (1) Set read-control and enable bus (E=0)
         sb      t0, LCD_CTRL_PORT[t2]
 

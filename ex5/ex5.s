@@ -84,7 +84,7 @@ play_clock:
 
 ; -----------------------------------------------------
 ; lcd_clear_display
-; Uses ecall 2
+; Uses ECALL_CLEAR_DISPLAY
 ; -----------------------------------------------------
 lcd_clear_display:
         li      a7, ECALL_CLEAR_DISPLAY

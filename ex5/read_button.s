@@ -1,9 +1,22 @@
-Port_area           EQU 0x0001_0000
-LED_port            EQU 0x0
-Buttons             EQU 0x1
+;#-----------------------------------------------------
+;# File: read_button.s
+;#
+;# Purpose:
+;#   ECALL service for reading the GPIO button register.
+;#   Returns the raw button bitfield to user code.
+;#-----------------------------------------------------
 
+
+;#-----------------------------------------------------
+;# Subroutine: read_button
+;#
+;# ABI:
+;#   Input   : none
+;#   Output  : a0 = raw button state
+;#   Calls   : none
+;#   Clobbers: a0, t0
+;#-----------------------------------------------------
 read_button:
-li      t0, Port_area
-lbu     a0, Buttons[t0]
-;srli    a0, a0, 8
-ret 
+        li      t0, PORT_BASE
+        lbu     a0, PORT_BUTTON_OFFSET[t0]
+        ret

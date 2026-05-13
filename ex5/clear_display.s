@@ -1,26 +1,27 @@
 ;#-----------------------------------------------------
-;# clear_display.s
+;# File: clear_display.s
 ;#
 ;# Purpose:
-;#   Clear an HD44780 LCD by sending command 0x01.
+;#   ECALL service for clearing the HD44780 LCD.
+;#   Sends the LCD clear-display command after busy-flag polling.
 ;#
 ;# Notes:
-;#   - Uses busy-flag polling before writing command
-;#   - Assumes LCD is already initialized
-;#   - Backlight always on
+;#   - Assumes the LCD peripheral has already been initialised.
+;#   - Backlight control bits are kept enabled in the control constants.
 ;#-----------------------------------------------------
 
 
 
 ;#-----------------------------------------------------
 ;# Subroutine: clear_display
-;# 
+;#
 ;# Purpose:
-;#   Send HD44780 "clear display" command (0x01)
+;#   Send the HD44780 clear-display command.
 ;#
 ;# ABI:
 ;#   Input   : none
 ;#   Output  : none
+;#   Calls   : write_command
 ;#   Clobbers: a0
 ;#-----------------------------------------------------
 clear_display:
@@ -46,7 +47,7 @@ clear_display:
 ;# ABI:
 ;#   Input   : a0 = command byte
 ;#   Output  : none
-;#   Calls   : delay
+;#   Calls   : lcd_delay_1
 ;#   Clobbers: a0, t0, t1, t2
 ;#-----------------------------------------------------
 write_command:

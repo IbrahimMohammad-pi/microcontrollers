@@ -15,12 +15,12 @@
 ;#   - This exercise only expects synchronous ECALL traps.
 ;#   - MSCRATCH holds the machine stack pointer while user code runs.
 ;#   - The handler saves user ra because service calls overwrite ra.
+;#   - ECALL_TABLE_ENTRIES is derived from table labels; do not count
+;#     table entries by hand when adding or removing services.
 ;#   - Clobbers t0 and a7; service routines may clobber their own temporaries.
 ;#-----------------------------------------------------
 
-CAUSE_USER_ECALL   EQU 8
-ECALL_COUNT        EQU 4
-WORD_SHIFT         EQU 2
+TABLE_ENTRY_SHIFT  EQU 2
 INSTRUCTION_BYTES  EQU 4
 
 
@@ -30,15 +30,15 @@ mhandler:
         sw      ra, 0[sp]                ;# Preserve user return address
 
         csrr    t0, MCAUSE
-        xori    t0, t0, CAUSE_USER_ECALL ;# Zero only for U-mode ECALL
+        xori    t0, t0, MCAUSE_USER_ECALL ;# Zero only for U-mode ECALL
         bnez    t0, general_handler
 
 ecall_handler:
-        li      t0, ECALL_COUNT
+        li      t0, ECALL_TABLE_ENTRIES
         bgeu    a7, t0, trap_return      ;# Ignore unknown services safely
 
         la      t0, ecall_jump
-        slli    a7, a7, WORD_SHIFT       ;# Convert service number to word offset
+        slli    a7, a7, TABLE_ENTRY_SHIFT ;# Convert service number to word offset
         add     t0, t0, a7
         lw      t0, 0[t0]
         jalr    t0                       ;# Service returns to trap_return
@@ -55,10 +55,13 @@ trap_return:
 
 
 ecall_jump:
-defw ecall_0
+defw print_character
 defw read_clock_term
 defw clear_display
 defw read_button
+ecall_jump_end:
+
+ECALL_TABLE_ENTRIES EQU (ecall_jump_end - ecall_jump) >> TABLE_ENTRY_SHIFT
 
 
 general_handler:

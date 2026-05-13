@@ -9,6 +9,8 @@
 ;# Notes:
 ;#   - The main loop favours the common no-button path.
 ;#   - BCD increment is deliberately unrolled for a short common path.
+;#   - s0 holds the packed-BCD count across loop iterations.
+;#   - s3 holds the pause state across loop iterations.
 ;#-----------------------------------------------------
 
 INCLUDE init.s
@@ -56,6 +58,7 @@ no_button:
 ; -----------------------------------------------------
 ; pause_clock
 ; Set pause flag
+; Internal branch target from main_loop.
 ; -----------------------------------------------------
 pause_clock:
         li      s3, PAUSE_PAUSED
@@ -65,6 +68,7 @@ pause_clock:
 ; -----------------------------------------------------
 ; reset_clock
 ; Reset count, flush pending tick, and display 0 immediately
+; Internal branch target from main_loop.
 ; -----------------------------------------------------
 reset_clock:
         li      s0, STOPWATCH_START
@@ -78,13 +82,24 @@ reset_clock:
 
         j       main_loop
 
+; -----------------------------------------------------
+; play_clock
+; Clear pause flag
+; Internal branch target from main_loop.
+; -----------------------------------------------------
 play_clock:
         li      s3, PAUSE_RUNNING
         j       main_loop
 
 ; -----------------------------------------------------
 ; lcd_clear_display
-; Uses ECALL_CLEAR_DISPLAY
+; Thin user-mode wrapper around ECALL_CLEAR_DISPLAY.
+;
+; ABI:
+;   Input   : none
+;   Output  : none
+;   Calls   : ECALL_CLEAR_DISPLAY
+;   Clobbers: a0, a7, t0, t1, t2
 ; -----------------------------------------------------
 lcd_clear_display:
         li      a7, ECALL_CLEAR_DISPLAY
@@ -93,9 +108,17 @@ lcd_clear_display:
 
 ; -----------------------------------------------------
 ; print_hex_32
-; Input : a0 = 32-bit value
-; Prints 8 hexadecimal digits
-; Packed BCD prints like decimal digits
+;
+; Purpose:
+;   Print a 32-bit value as eight hexadecimal digits.
+;   Packed BCD therefore appears as decimal digits on the LCD.
+;
+; ABI:
+;   Input   : a0 = 32-bit value
+;   Output  : none
+;   Calls   : print_hex_digit
+;   Clobbers: a0, a7, t0, t1, t2
+;   Preserves: s1, s2, ra
 ; -----------------------------------------------------
 print_hex_32:
         addi    sp, sp, -12
@@ -121,7 +144,15 @@ ph32_loop:
 
 ; -----------------------------------------------------
 ; print_hex_digit
-; Input : a0 = one hex digit in low 4 bits
+;
+; Purpose:
+;   Convert one low-nibble value to ASCII and print it.
+;
+; ABI:
+;   Input   : a0 = one hex digit in low 4 bits
+;   Output  : none
+;   Calls   : ECALL_PRINT_CHAR
+;   Clobbers: a0, a7, t0, t1, t2
 ; -----------------------------------------------------
 print_hex_digit:
         andi    a0, a0, NIBBLE_MASK
@@ -141,11 +172,20 @@ phd_out:
 
 ; -----------------------------------------------------
 ; bcd_increment
-; Input : a0 = 8-digit packed BCD
-; Output: a0 = a0 + 1 in packed BCD
-; Wraps 99999999 -> 00000000
-; Corrupts t0-t2 UNROLLED LOOP
-; Pattern per nibble: test F..., compare with A..., add 6... on carry
+;
+; Purpose:
+;   Increment an 8-digit packed-BCD value.
+;   Wraps 99999999 -> 00000000.
+;
+; ABI:
+;   Input   : a0 = 8-digit packed BCD
+;   Output  : a0 = a0 + 1 in packed BCD
+;   Calls   : none
+;   Clobbers: t0, t1, t2
+;
+; Notes:
+;   Unrolled for the short common path. Per nibble, test F...,
+;   compare with A..., and add 6... only when carry propagation is needed.
 ; -----------------------------------------------------
 bcd_increment:
         addi    a0, a0, 1

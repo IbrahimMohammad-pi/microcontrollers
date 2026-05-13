@@ -1,9 +1,29 @@
-Port_area           EQU 0x0001_0000
-LED_port            EQU 0x0
-Buttons             EQU 0x1
+;#=====================================================
+;# read_button.s
+;#
+;# Purpose:
+;#   ECALL_READ_BUTTONS returns the current discrete button state.
+;#
+;# Exported labels:
+;#   read_button
+;#
+;# Inputs/outputs:
+;#   Input: none
+;#   Output: a0 = byte read from the button port.
+;#
+;# Clobbers/preserved registers:
+;#   Clobbers a0 and t0. Preserves ra.
+;#
+;# Hardware timing notes:
+;#   The byte load reads the memory-mapped button register directly.
+;#=====================================================
+
+
+;# ----------------------------------------------------
+;# Exported routines
+;# ----------------------------------------------------
 
 read_button:
-li      t0, Port_area
-lbu     a0, Buttons[t0]
-;srli    a0, a0, 8
-ret 
+        li      t0, Port_area
+        lbu     a0, Buttons[t0]
+        ret

@@ -8,6 +8,8 @@
 ;# Notes:
 ;#   - Assumes the LCD peripheral has already been initialised.
 ;#   - Backlight control bits are kept enabled in the control constants.
+;#   - Command-write code is separate from print_char.s so the character
+;#     hot path stays simple and direct.
 ;#-----------------------------------------------------
 
 
@@ -22,7 +24,8 @@
 ;#   Input   : none
 ;#   Output  : none
 ;#   Calls   : write_command
-;#   Clobbers: a0
+;#   Clobbers: a0, t0, t1, t2
+;#   Preserves: ra
 ;#-----------------------------------------------------
 clear_display:
         addi    sp, sp, -4
@@ -49,6 +52,7 @@ clear_display:
 ;#   Output  : none
 ;#   Calls   : lcd_delay_1
 ;#   Clobbers: a0, t0, t1, t2
+;#   Preserves: ra
 ;#-----------------------------------------------------
 write_command:
         addi    sp, sp, -8
@@ -108,6 +112,7 @@ wc_wait_idle:
 ;# ABI:
 ;#   Input   : a0 = iteration count
 ;#   Output  : none
+;#   Calls   : none
 ;#   Clobbers: a0
 ;#-----------------------------------------------------
 lcd_delay_1:

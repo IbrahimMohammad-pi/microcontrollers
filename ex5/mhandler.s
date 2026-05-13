@@ -13,6 +13,7 @@
 ;#
 ;# Notes:
 ;#   - This exercise only expects synchronous ECALL traps.
+;#   - Interrupt dispatch is intentionally absent; later exercises introduce it.
 ;#   - MSCRATCH holds the machine stack pointer while user code runs.
 ;#   - The handler saves user ra because service calls overwrite ra.
 ;#   - ECALL_TABLE_ENTRIES is derived from table labels; do not count
@@ -25,15 +26,20 @@ INSTRUCTION_BYTES  EQU 4
 
 
 mhandler:
+        ;# Swap onto the machine stack. The user SP is kept in MSCRATCH until
+        ;# trap_return swaps it back immediately before mret.
         csrrw   sp, MSCRATCH, sp        ;# Swap user SP for machine SP
         addi    sp, sp, -4
         sw      ra, 0[sp]                ;# Preserve user return address
 
+        ;# Exercise 5 only expects U-mode ECALL. Unknown synchronous traps are
+        ;# treated like invalid ECALLs: skip the trapping instruction and return.
         csrr    t0, MCAUSE
         xori    t0, t0, MCAUSE_USER_ECALL ;# Zero only for U-mode ECALL
         bnez    t0, general_handler
 
 ecall_handler:
+        ;# Bounds-check a7 before using it as a table index.
         li      t0, ECALL_TABLE_ENTRIES
         bgeu    a7, t0, trap_return      ;# Ignore unknown services safely
 
@@ -44,6 +50,7 @@ ecall_handler:
         jalr    t0                       ;# Service returns to trap_return
 
 trap_return:
+        ;# ECALL is a synchronous exception, so return after the trapping ecall.
         csrr    t0, MEPC
         addi    t0, t0, INSTRUCTION_BYTES
         csrw    MEPC, t0

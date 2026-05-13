@@ -4,6 +4,10 @@
 ;# Purpose:
 ;#   ECALL service for writing one character to the HD44780 LCD.
 ;#   The service waits until the LCD is idle, then writes the byte in a0.
+;#
+;# Notes:
+;#   This service keeps the data-write path inline rather than sharing a
+;#   slower generic LCD helper; printing eight digits is the display hot path.
 ;#-----------------------------------------------------
 
 
@@ -20,6 +24,7 @@
 ;#   Output  : none
 ;#   Calls   : delay
 ;#   Clobbers: a0, t0, t1, t2
+;#   Preserves: ra
 ;#-----------------------------------------------------
 print_character:
         addi    sp, sp, -8
@@ -77,8 +82,9 @@ pc_wait_idle:
 ;#   Busy-wait loop for timing.
 ;#
 ;# ABI:
-;#   Input : a0 = iteration count
-;#   Output: none
+;#   Input   : a0 = iteration count
+;#   Output  : none
+;#   Calls   : none
 ;#   Clobbers: a0
 ;#-----------------------------------------------------
 

@@ -26,19 +26,6 @@ INCLUDE init.s
 
         la      sp, stack_base
 
-        ; TX-only bring-up beacon. Keep sending 0x55 so the Arduino monitor
-        ; cannot miss a single startup byte. Comment this block out when
-        ; returning to keypad-driven sends.
-debug_tx_beacon:
-        li      a0, 0x55
-        li      a7, ECALL_NET_SEND_BYTE
-        ecall
-        li      t0, 200_000
-debug_tx_delay:
-        addi    t0, t0, -1
-        bnez    t0, debug_tx_delay
-        j       debug_tx_beacon
-
 
 main_loop:
         li      a7, ECALL_READ_KEY

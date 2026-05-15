@@ -28,6 +28,12 @@
      port bit 24 = UART TX output from FPGA to Arduino RX
      port bit 23 = UART RX input from Arduino TX through level shifter/divider
 
+   Interrupt routing:
+     irq_o[0] = RXDATA has an unread byte
+     irq_o[1] = TXDATA can accept a byte
+     irq_o[2] = sticky UART error flag is set
+     irq_o[3] = unused
+
    Software must still route these physical pins away from the PIO by writing
    bits 23 and 24 in the system controller Pin Function register at 0x0001_0708.
 */
@@ -140,7 +146,10 @@ assign status = {22'h000000,
                  tx_ready};
 
 always_ff @(posedge clk) begin
-  if (cs_i && read_i) begin
+  if (reset) begin
+    addr <= REG_STATUS;
+  end
+  else if (cs_i && read_i) begin
     addr <= address_i[3:2];
   end
 end
@@ -226,10 +235,10 @@ assign port_out       = tx_pin ? BOARD_TX_MASK : 32'h0000_0000;
 assign port_direction = ~BOARD_TX_MASK;      /* TX output, all others input. */
 
 assign LED_o = {3'b000, tx_write_busy, rx_overrun, rx_valid, tx_busy, tx_ready};
-assign irq_o = {1'b0,
-                control[CONTROL_IRQ_ERR_BIT] && (rx_overrun || tx_write_busy),
-                control[CONTROL_IRQ_TX_BIT]  && tx_ready,
-                control[CONTROL_IRQ_RX_BIT]  && rx_valid};
+assign irq_o[0] = control[CONTROL_IRQ_RX_BIT]  && rx_valid;
+assign irq_o[1] = control[CONTROL_IRQ_TX_BIT]  && tx_ready;
+assign irq_o[2] = control[CONTROL_IRQ_ERR_BIT] && (rx_overrun || tx_write_busy);
+assign irq_o[3] = 1'b0;
 
 assign LCD_data_o = 8'h00;
 assign LCD_RW_o   = 1'b1;
@@ -383,18 +392,25 @@ function automatic logic majority5(input logic [4:0] val);
 endfunction
 
 logic [1:0] sampling_cnt;
+logic       rx_meta;
+logic       rx_sync;
 logic [4:0] sig_q;
 logic       sig_r;
 
 always_ff @(posedge clk) begin
   if (!rstn) begin
     sampling_cnt <= '0;
+    rx_meta      <= 1'b1;
+    rx_sync      <= 1'b1;
     sig_q        <= 5'b11111;
     sig_r        <= 1'b1;
   end
   else begin
+    rx_meta <= rx_sig;
+    rx_sync <= rx_meta;
+
     if (sampling_cnt == 0) begin
-      sig_q <= {rx_sig, sig_q[4:1]};
+      sig_q <= {rx_sync, sig_q[4:1]};
     end
 
     sig_r        <= majority5(sig_q);

@@ -1,136 +1,102 @@
-mhandler:
-        csrrw   sp, MSCRATCH, sp        ; swap to machine stack
+;#=====================================================
+;# mhandler.s
+;#
+;# Purpose:
+;#   Trap boundary for ECALL services, timer interrupts, and UART interrupts.
+;#
+;# Exported labels:
+;#   mhandler
+;#   ecall_handler
+;#   external_interrupt_handler
+;#
+;# Inputs/outputs:
+;#   ECALL input a7 selects the service. Service outputs follow their own
+;#   contracts, for example read_key returns a0.
+;#
+;# Clobbers/preserved registers:
+;#   Saves user t0, t1, and ra. ECALL services may clobber caller-saved
+;#   registers according to their contracts.
+;#
+;# Hardware timing notes:
+;#   Timer acknowledgement happens before keypad scanning. UART RX/error
+;#   interrupts are cleared at User_Peripheral.sv by draining RXDATA and
+;#   clearing sticky errors.
+;#
+;# Rationale:
+;#   The dispatcher needs t0/t1, and jalr/calls need ra. Timer code relies on
+;#   those three already being protected and saves only t2-t6 itself.
+;#=====================================================
 
-        addi    sp, sp, -12             ; save registers used by dispatcher
-        sw      t1, 0[sp]
-        sw      t0, 4[sp]
+mhandler:
+        csrrw   sp, MSCRATCH, sp
+
+        addi    sp, sp, -12
+        sw      t0, 0[sp]
+        sw      t1, 4[sp]
         sw      ra, 8[sp]
 
-        csrr    t0, MCAUSE              ; why did we trap?
-        bltz    t0, dispatch_interrupt  ; MSB set => interrupt
+        csrr    t0, MCAUSE
+        bltz    t0, dispatch_interrupt
 
 dispatch_exception:
-        andi    t0, t0, 0xF             ; low cause bits
-        la      t1, exception_table
-        slli    t0, t0, 2
-        add     t1, t1, t0
-        lw      t1, [t1]
-        jalr    t1
+        li      t1, MCAUSE_U_ECALL
+        beq     t0, t1, ecall_handler
         j       trap_return_exception
 
 dispatch_interrupt:
-        andi    t0, t0, 0xF             ; low cause bits
-        la      t1, interrupt_table
-        slli    t0, t0, 2
-        add     t1, t1, t0
-        lw      t1, [t1]
-        jalr    t1
+        andi    t0, t0, MCAUSE_CODE_MASK
+        li      t1, MCAUSE_MACHINE_EXTERNAL
+        beq     t0, t1, external_interrupt_handler
         j       trap_return_interrupt
 
 
-; -----------------------------------------------------
-; Return paths
-; Exceptions like ECALL must skip the trapping instruction
-; Interrupts must return to the interrupted instruction
-; -----------------------------------------------------
+;# ----------------------------------------------------
+;# Return paths
+;# ----------------------------------------------------
+
 trap_return_exception:
         csrr    t0, MEPC
         addi    t0, t0, 4
         csrw    MEPC, t0
-        j       trap_restore
 
 trap_return_interrupt:
-        j       trap_restore
-
 trap_restore:
-        lw      t1, 0[sp]
-        lw      t0, 4[sp]
+        lw      t0, 0[sp]
+        lw      t1, 4[sp]
         lw      ra, 8[sp]
         addi    sp, sp, 12
         csrrw   sp, MSCRATCH, sp
         mret
 
 
-; -----------------------------------------------------
-; Cause tables
-; -----------------------------------------------------
-exception_table:
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw ecall_handler                  ; cause 8 = U-mode ECALL
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
-defw general_exception_handler
+;# ----------------------------------------------------
+;# Exported routines
+;# ----------------------------------------------------
 
-interrupt_table:
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw external_interrupt_handler     ; cause 11 = machine external interrupt
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-defw general_interrupt_handler
-
-
-; -----------------------------------------------------
-; ECALL handling
-; Keep this path behaving as before
-; -----------------------------------------------------
 ecall_handler:
-        addi    sp, sp, -4
-        sw      ra, 0[sp]
-
-        li      t0, 5
-        bgeu    a7, t0, ecall_x
-
+        li      t1, ECALL_SERVICE_COUNT
         la      t0, ecall_jump
+        bgeu    a7, t1, trap_return_exception
         slli    t1, a7, 2
         add     t0, t0, t1
         lw      t0, [t0]
         jalr    t0
-
-ecall_x:
-        lw      ra, 0[sp]
-        addi    sp, sp, 4
-        ret
+        j       trap_return_exception
 
 ecall_jump:
-defw ecall_0
-defw read_clock_term
-defw clear_display
-defw read_button
-defw read_key                 ; a7 = 4
+        defw ecall_0
+        defw read_clock_term
+        defw clear_display
+        defw read_button
+        defw read_key
+        defw net_send_byte
+        defw net_recv_byte
+        defw net_status
+        defw net_clear_errors
 
 
-; -----------------------------------------------------
-; Barebones external interrupt skeleton
-; For now this only identifies requests.
-; Later: test bits and acknowledge the source here.
-; -----------------------------------------------------
 external_interrupt_handler:
-        addi    sp, sp, -32
-        sw      ra, 28[sp]
-        sw      t0, 24[sp]
-        sw      t1, 20[sp]
+        addi    sp, sp, -20
         sw      t2, 16[sp]
         sw      t3, 12[sp]
         sw      t4, 8[sp]
@@ -140,28 +106,29 @@ external_interrupt_handler:
         li      t0, INTERRUPT_CONTROLLER_BASE
         lw      t1, INTERRUPT_REQUESTS[t0]
 
-        ; test timer request bit here
+        andi    t0, t1, TIMER_IRQ_MASK
+        beqz    t0, external_interrupt_check_uart
+
+        li      t0, CLOCK_BASE
+
+        li      t1, CLOCK_TERM_CLEAR
+        sw      t1, CLOCK_CLEAR[t0]
+
         call    handle_timer_irq
 
-        ; Acknowledge the timer source so the level interrupt can drop.
-        li      t2, CLOCK_BASE
-        li      t3, 0x10
-        sw      t3, CLOCK_CLEAR[t2]
+external_interrupt_check_uart:
+        li      t0, INTERRUPT_CONTROLLER_BASE
+        lw      t1, INTERRUPT_REQUESTS[t0]
+        andi    t0, t1, USER_UART_IRQ_MASK
+        beqz    t0, external_interrupt_done
 
+        call    network_handle_uart_irq
+
+external_interrupt_done:
         lw      t6, 0[sp]
         lw      t5, 4[sp]
         lw      t4, 8[sp]
         lw      t3, 12[sp]
         lw      t2, 16[sp]
-        lw      t1, 20[sp]
-        lw      t0, 24[sp]
-        lw      ra, 28[sp]
-        addi    sp, sp, 32
-        ret
-
-
-general_exception_handler:
-        ret
-
-general_interrupt_handler:
-        ret
+        addi    sp, sp, 20
+        j       trap_return_interrupt

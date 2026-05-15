@@ -1,82 +1,115 @@
-ecall_0:
-;#-----------------------------------------------------
-;# Subroutine: print_character
+;#=====================================================
+;# print_char.s
 ;#
 ;# Purpose:
-;#   Print one character to LCD:
-;#     - poll busy flag (bit7 of status)
-;#     - then write data byte using enable pulse
+;#   Shared HD44780 LCD backend plus ECALL_PRINT_CHAR entry point.
 ;#
-;# ABI:
-;#   Input   : a0 = character byte
-;#   Output  : none
-;#   Calls   : delay
-;#   Clobbers: a0, t0, t1, t2
-;#-----------------------------------------------------
+;# Exported labels:
+;#   ecall_0
+;#   print_character
+;#   write_data
+;#   write_command
+;#   delay
+;#
+;# Inputs/outputs:
+;#   print_character/write_data: a0 = character byte, no output.
+;#   write_command: a0 = command byte, no output.
+;#
+;# Clobbers/preserved registers:
+;#   Clobbers a0 and t0-t2. Preserves ra across private helper calls.
+;#
+;# Hardware timing notes:
+;#   The LCD busy flag is sampled with RS=0/RW=1. The enable line is held
+;#   high for LCD_PULSE_DELAY iterations before data/status is trusted.
+;#=====================================================
 
+
+;# ----------------------------------------------------
+;# Exported routines
+;# ----------------------------------------------------
+
+ecall_0:
 print_character:
-        addi    sp, sp, -8
-        sw      a0, 0[sp]             ;# save character (a0 will be used for delay)
-        sw      ra, 4[sp]             ;# save return address (we call delay)
+write_data:
+        li      t0, CTRL_WRITE_DATA_E0
+        li      t1, CTRL_WRITE_DATA_E1
+        j       lcd_write_byte
 
-        li      t2, LCD_BASE          ;# t2 = base address for LCD MMIO
 
-pc_wait_idle:
-        
-        li      t0, CTRL_READ_E0        ;# (1) Set read-control and enable bus (E=0)
+write_command:
+        li      t0, CTRL_WRITE_CMD_E0
+        li      t1, CTRL_WRITE_CMD_E1
+        j       lcd_write_byte
+
+
+;# ----------------------------------------------------
+;# Private helpers
+;# ----------------------------------------------------
+
+lcd_write_byte:
+        addi    sp, sp, -16
+        sw      a0, 0[sp]
+        sw      t0, 4[sp]
+        sw      t1, 8[sp]
+        sw      ra, 12[sp]
+
+        call    lcd_wait_idle
+
+        li      t2, LCD_BASE
+        lw      t0, 4[sp]
         sb      t0, LCD_CTRL_PORT[t2]
 
-        li      t0, CTRL_READ_E1        ;# (2) Set read-control and enable bus (E=1)
-        sb      t0, LCD_CTRL_PORT[t2]
-
-        li      a0, LCD_PULSE_DELAY     ;# (2a) stretch pulse
-        call    delay
-
-        lb      t1, LCD_DATA_PORT[t2]   ;# (3) read status byte
-
-        li      t0, CTRL_READ_E0        ;# (4) disable bus (E=0), still read-control
-        sb      t0, LCD_CTRL_PORT[t2]
-
-        li      a0, LCD_PULSE_DELAY     ;# (5) separate pulses
-        call    delay
-
-        andi    t1, t1, LCD_BUSY_MASK   ;# (6) if busy (bit7=1) loop again
-        bnez    t1, pc_wait_idle
-
-        li      t0, CTRL_WRITE_DATA_E0  ;# (7) write-data mode, bus inactive (E=0)
-        sb      t0, LCD_CTRL_PORT[t2]
-
-        lw      t1, 0[sp]               ;# (8) output character byte
+        lw      t1, 0[sp]
         sb      t1, LCD_DATA_PORT[t2]
 
-        li      t0, CTRL_WRITE_DATA_E1  ;# (9) enable bus (E=1) to latch data
+        lw      t0, 8[sp]
         sb      t0, LCD_CTRL_PORT[t2]
 
-        li      a0, LCD_PULSE_DELAY     ;# (9a) stretch pulse
-        call    delay
+        li      a0, LCD_PULSE_DELAY
+        call    lcd_delay
 
-        li      t0, CTRL_WRITE_DATA_E0  ;# (10) disable bus (E=0)
+        lw      t0, 4[sp]
         sb      t0, LCD_CTRL_PORT[t2]
 
-        lw      ra, 4[sp]
-        addi    sp, sp, 8
-
+        lw      ra, 12[sp]
+        addi    sp, sp, 16
         ret
 
 
-;#-----------------------------------------------------
-;# Subroutine: delay
-;#
-;# Purpose:
-;#   Busy-wait loop for timing.
-;#
-;# ABI:
-;#   Input : a0 = iteration count
-;#   Output: none
-;#   Clobbers: a0
-;#-----------------------------------------------------
+lcd_wait_idle:
+        addi    sp, sp, -4
+        sw      ra, 0[sp]
 
+        li      t2, LCD_BASE
+
+lcd_wait_loop:
+        li      t0, CTRL_READ_E0
+        sb      t0, LCD_CTRL_PORT[t2]
+
+        li      t0, CTRL_READ_E1
+        sb      t0, LCD_CTRL_PORT[t2]
+
+        li      a0, LCD_PULSE_DELAY
+        call    lcd_delay
+
+        lb      t1, LCD_DATA_PORT[t2]
+
+        li      t0, CTRL_READ_E0
+        sb      t0, LCD_CTRL_PORT[t2]
+
+        li      a0, LCD_PULSE_DELAY
+        call    lcd_delay
+
+        andi    t1, t1, LCD_BUSY_MASK
+        bnez    t1, lcd_wait_loop
+
+        lw      ra, 0[sp]
+        addi    sp, sp, 4
+        ret
+
+
+lcd_delay:
 delay:
         addi    a0, a0, -1
-        bnez    a0, delay
+        bnez    a0, lcd_delay
         ret

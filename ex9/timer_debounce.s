@@ -1,355 +1,254 @@
 ;#=====================================================
 ;# timer_debounce.s
 ;#
-;# Exports:
+;# Purpose:
+;#   Scan the 4x4 keypad from the timer interrupt, debounce raw key states,
+;#   and expose stable press events through a small non-blocking queue.
+;#
+;# Exported labels:
 ;#   init_keyboard
 ;#   handle_timer_irq
 ;#   read_key
 ;#
-;# ECALL usage:
-;#   a7 = 4
-;#   ecall
-;#   a0 = 0 if queue empty
-;#   a0 = ASCII key character if available
+;# Inputs/outputs:
+;#   init_keyboard: no input or output.
+;#   handle_timer_irq: called by mhandler.s on each timer interrupt.
+;#   read_key: returns a0 = 0 if empty, otherwise one ASCII key character.
+;#
+;# Clobbers/preserved registers:
+;#   handle_timer_irq relies on mhandler.s preserving t0, t1, and ra; it saves
+;#   the additional t2-t6 temporaries used by scan/debounce. read_key clobbers
+;#   a0, t0, and t1.
+;#
+;# Hardware timing notes:
+;#   After PIO_CLEAR, the row transistor needs KEY_SCAN_SETTLE_CYCLES before
+;#   another row is driven with PIO_SET. The scan loop keeps useful work in
+;#   that gap and leaves one explicit nop as the final timing pad.
+;#
+;# Rationale:
+;#   Queue insertion stays inline because new stable presses are rare. The hot
+;#   no-change debounce path avoids a call and keeps load/use spacing explicit.
 ;#=====================================================
 
 
-;#-----------------------------------------------------
-;# PIO constants
-;#-----------------------------------------------------
-
-PIO                     EQU 0x0001_0300
-PIO_DATA                EQU 0
-PIO_DIRECTION           EQU 0x04
-PIO_CLEAR               EQU 0x08
-PIO_SET                 EQU 0x0C
-
-ROW_MASK                EQU 0x00000F00
-
-
-;#-----------------------------------------------------
-;# Debounce / queue constants
-;#-----------------------------------------------------
-
-DEBOUNCE_MAX            EQU 4           ; 4 ticks * 5ms = 20ms debounce
-QUEUE_SIZE              EQU 16
-QUEUE_MASK              EQU 15
-
-
-;#-----------------------------------------------------
-;# init_keyboard
-;#
-;# Call once during setup.
-;#
-;# PIO bits 8..11  = row outputs
-;# PIO bits 12..15 = column inputs
-;#-----------------------------------------------------
+;# ----------------------------------------------------
+;# Exported routines
+;# ----------------------------------------------------
 
 init_keyboard:
         li      t0, PIO
-        li      t1, 0xFFFFF0FF
+        li      t1, KEYPAD_ROW_DIRECTION
         sw      t1, PIO_DIRECTION[t0]
 
-        li      t1, ROW_MASK
+        li      t1, KEYPAD_ROW_MASK
         sw      t1, PIO_CLEAR[t0]
 
         ret
 
 
-;#-----------------------------------------------------
-;# handle_timer_irq
-;#
-;# Timer interrupt entry for keyboard scanning.
-;# Saves all registers used by this file.
-;#-----------------------------------------------------
-
 handle_timer_irq:
-        addi    sp, sp, -64
+        addi    sp, sp, -24
 
-        sw      ra, 60[sp]
-        sw      a0, 56[sp]
+        sw      ra, 20[sp]
+        sw      t2, 16[sp]
+        sw      t3, 12[sp]
+        sw      t4, 8[sp]
+        sw      t5, 4[sp]
+        sw      t6, 0[sp]
 
-        sw      t0, 52[sp]
-        sw      t1, 48[sp]
-        sw      t2, 44[sp]
-        sw      t3, 40[sp]
-        sw      t4, 36[sp]
-        sw      t5, 32[sp]
-        sw      t6, 28[sp]
+        call    scan_keyboard
+        call    timer_debounce
 
-        sw      s0, 24[sp]
-        sw      s1, 20[sp]
-        sw      s2, 16[sp]
-        sw      s3, 12[sp]
-        sw      s4, 8[sp]
-        sw      s5, 4[sp]
-        sw      s6, 0[sp]
+        lw      ra, 20[sp]
+        lw      t6, 0[sp]
+        lw      t5, 4[sp]
+        lw      t4, 8[sp]
+        lw      t3, 12[sp]
+        lw      t2, 16[sp]
 
-        call    scan_keyboard           ; t3 = raw 16-bit key mask
-        call    timer_debounce          ; debounce and enqueue stable presses
-
-        lw      s6, 0[sp]
-        lw      s5, 4[sp]
-        lw      s4, 8[sp]
-        lw      s3, 12[sp]
-        lw      s2, 16[sp]
-        lw      s1, 20[sp]
-        lw      s0, 24[sp]
-
-        lw      t6, 28[sp]
-        lw      t5, 32[sp]
-        lw      t4, 36[sp]
-        lw      t3, 40[sp]
-        lw      t2, 44[sp]
-        lw      t1, 48[sp]
-        lw      t0, 52[sp]
-
-        lw      a0, 56[sp]
-        lw      ra, 60[sp]
-
-        addi    sp, sp, 64
+        addi    sp, sp, 24
         ret
 
 
-;#-----------------------------------------------------
-;# scan_keyboard
-;#
-;# Output:
-;#   t3 = raw 16-bit key mask
-;#
-;# Bit layout:
-;#   bits 0..3    = row PIO 8,  columns PIO 12..15
-;#   bits 4..7    = row PIO 9,  columns PIO 12..15
-;#   bits 8..11   = row PIO 10, columns PIO 12..15
-;#   bits 12..15  = row PIO 11, columns PIO 12..15
-;#-----------------------------------------------------
+read_key:
+        la      t0, queue_tail
+        lw      t1, [t0]
+
+        la      t0, queue_head
+        lw      a0, [t0]
+
+        la      t0, key_queue
+        beq     t1, a0, read_key_empty
+
+        add     t0, t0, t1
+        lbu     a0, 0[t0]
+
+        addi    t1, t1, 1
+        andi    t1, t1, QUEUE_MASK
+        la      t0, queue_tail
+        sw      t1, [t0]
+
+        ret
+
+read_key_empty:
+        li      a0, 0
+        ret
+
+
+;# ----------------------------------------------------
+;# Private helpers
+;# ----------------------------------------------------
 
 scan_keyboard:
         li      t0, PIO
-        li      t1, 0x00000100          ; current row bit
-        li      t2, 0                   ; row shift: 0, 4, 8, 12
-        li      t3, 0                   ; final raw key mask
+        li      t1, KEYPAD_FIRST_ROW
+        li      t2, KEYPAD_ROW_COUNT
+        li      t3, 0
 
 scan_row_loop:
-        sw      t1, PIO_SET[t0]         ; activate current row
+        sw      t1, PIO_SET[t0]
 
         nop
         nop
 
-        lw      t4, PIO_DATA[t0]        ; read columns
-        sw      t1, PIO_CLEAR[t0]       ; disable row early; release is slow
+        lw      t4, PIO_DATA[t0]
+        sw      t1, PIO_CLEAR[t0]
 
-        srli    t4, t4, 12              ; columns 12..15 -> bits 0..3
-        andi    t4, t4, 0xF
+        slli    t3, t3, 4
+        srli    t1, t1, 1
+        addi    t2, t2, -1
 
-        ; If your keys are active-low, uncomment these:
-        ; xori    t4, t4, 0xF
-        ; andi    t4, t4, 0xF
+        srli    t4, t4, KEYPAD_COLUMN_SHIFT
+        andi    t4, t4, KEYPAD_COLUMN_MASK
 
-        sll     t4, t4, t2              ; move row bits into position
-        or      t3, t3, t4              ; add row result to raw mask
+        or      t3, t3, t4
 
-        slli    t1, t1, 1               ; next row
-        addi    t2, t2, 4
+        ;# PIO_CLEAR must settle before the next loop's PIO_SET.
+        nop
+        bnez    t2, scan_row_loop
 
-        li      t5, 16
-        blt     t2, t5, scan_row_loop
-
-        li      t4, ROW_MASK
-        sw      t4, PIO_CLEAR[t0]       ; leave rows low
+        li      t4, KEYPAD_ROW_MASK
+        sw      t4, PIO_CLEAR[t0]
 
         ret
 
 
-;#-----------------------------------------------------
-;# timer_debounce
-;#
-;# Input:
-;#   t3 = raw 16-bit key mask
-;#
-;# Memory reads are minimized:
-;#   key_stable is loaded once and stored once.
-;#   keymap is only read when a new stable press occurs.
-;#   queue_head/tail are only read when enqueueing.
-;#-----------------------------------------------------
-
 timer_debounce:
-        mv      s0, t3                  ; s0 = raw key mask
-        la      s1, key_count           ; s1 = current counter pointer
-        la      s2, keymap              ; s2 = current keymap pointer
+        la      t2, key_count
 
         la      t0, key_stable
-        lw      s3, [t0]                ; s3 = stable pressed mask
+        lw      t4, [t0]
 
-        li      s4, 1                   ; s4 = current bit mask
-        li      s5, 16                  ; s5 = loop counter
-        li      s6, DEBOUNCE_MAX        ; s6 = max debounce count
-
+        li      t5, 1
+        la      t6, key_count_end
 
 debounce_loop:
-        and     t0, s0, s4
+        and     t0, t3, t5
+        lbu     t1, 0[t2]
         beqz    t0, debounce_released
 
 
-;#-----------------------------------------------------
+;# ----------------------------------------------------
 ;# Raw key currently pressed
-;#-----------------------------------------------------
+;# ----------------------------------------------------
 
 debounce_pressed:
-        lbu     t1, 0[s1]               ; t1 = key_count[i]
-
-        bgeu    t1, s6, debounce_next   ; already saturated
+        li      t0, DEBOUNCE_MAX
+        bgeu    t1, t0, debounce_next
 
         addi    t1, t1, 1
-        sb      t1, 0[s1]
+        sb      t1, 0[t2]
 
-        bne     t1, s6, debounce_next   ; not stable yet
+        bne     t1, t0, debounce_next
 
-        and     t2, s3, s4
-        bnez    t2, debounce_next       ; already stable, no repeat
+        and     t0, t4, t5
+        la      t1, key_count
+        bnez    t0, debounce_next
 
-        or      s3, s3, s4              ; mark stable
+        or      t4, t4, t5
 
-        lbu     a0, 0[s2]               ; a0 = character
+        sub     t0, t2, t1
+        la      t1, keymap
+        add     t0, t0, t1
+        lbu     t1, 0[t0]
         j       enqueue_char_inline
 
 
-;#-----------------------------------------------------
+;# ----------------------------------------------------
 ;# Raw key currently released
-;#-----------------------------------------------------
+;# ----------------------------------------------------
 
 debounce_released:
-        lbu     t1, 0[s1]               ; t1 = key_count[i]
-
-        beqz    t1, debounce_next       ; already zero
+        beqz    t1, debounce_next
 
         addi    t1, t1, -1
-        sb      t1, 0[s1]
+        sb      t1, 0[t2]
 
-        bnez    t1, debounce_next       ; not fully released yet
+        xori    t0, t5, -1
+        bnez    t1, debounce_next
 
-        xori    t2, s4, -1              ; t2 = ~current_bit_mask
-        and     s3, s3, t2              ; clear stable bit
+        and     t4, t4, t0
         j       debounce_next
 
 
-;#-----------------------------------------------------
-;# enqueue_char_inline
-;#
-;# Input:
-;#   a0 = character
-;#
-;# If queue is full:
-;#   character is dropped
-;#   queue_overflow is set to 1
-;#-----------------------------------------------------
-
 enqueue_char_inline:
-        la      t0, queue_head
-        lw      t1, [t0]                ; t1 = head
+        addi    sp, sp, -20
+        sw      t2, 16[sp]
+        sw      t3, 12[sp]
+        sw      t4, 8[sp]
+        sw      t5, 4[sp]
+        sw      t6, 0[sp]
 
-        addi    t2, t1, 1
-        andi    t2, t2, QUEUE_MASK      ; t2 = next_head
+        addi    t6, t1, 0               ; keep character while queue pointers load
+
+        la      t0, queue_head
+        lw      t1, [t0]
 
         la      t3, queue_tail
-        lw      t4, [t3]                ; t4 = tail
+        addi    t2, t1, 1
+
+        lw      t4, [t3]
+        andi    t2, t2, QUEUE_MASK
+        la      t5, key_queue
 
         beq     t2, t4, enqueue_full
 
-        la      t5, key_queue
         add     t5, t5, t1
-        sb      a0, 0[t5]
+        sb      t6, 0[t5]
 
-        sw      t2, [t0]                ; queue_head = next_head
-        j       debounce_next
+        sw      t2, [t0]
+        j       enqueue_done
 
 enqueue_full:
         li      t6, 1
         la      t5, queue_overflow
         sw      t6, [t5]
+
+enqueue_done:
+        lw      t6, 0[sp]
+        lw      t5, 4[sp]
+        lw      t4, 8[sp]
+        lw      t3, 12[sp]
+        lw      t2, 16[sp]
+        addi    sp, sp, 20
         j       debounce_next
 
 
-;#-----------------------------------------------------
-;# Next debounce key
-;#-----------------------------------------------------
-
 debounce_next:
-        addi    s1, s1, 1               ; next key_count byte
-        addi    s2, s2, 1               ; next keymap byte
-        slli    s4, s4, 1               ; next bit mask
+        addi    t2, t2, 1
+        slli    t5, t5, 1
 
-        addi    s5, s5, -1
-        bnez    s5, debounce_loop
+        bne     t2, t6, debounce_loop
 
         la      t0, key_stable
-        sw      s3, [t0]                ; save stable mask once
+        sw      t4, [t0]
 
         ret
 
 
-;#-----------------------------------------------------
-;# read_key
-;#
-;# ECALL routine.
-;#
-;# Called from:
-;#   a7 = 4
-;#   ecall
-;#
-;# Output:
-;#   a0 = 0 if queue empty
-;#   a0 = ASCII character if key available
-;#
-;# Notes:
-;#   This is non-blocking.
-;#   It pops one character from the queue.
-;#-----------------------------------------------------
-
-read_key:
-        addi    sp, sp, -32
-
-        sw      t0, 28[sp]
-        sw      t1, 24[sp]
-        sw      t2, 20[sp]
-        sw      t3, 16[sp]
-        sw      t4, 12[sp]
-
-        la      t0, queue_tail
-        lw      t1, [t0]                ; t1 = tail
-
-        la      t2, queue_head
-        lw      t3, [t2]                ; t3 = head
-
-        beq     t1, t3, read_key_empty  ; empty if tail == head
-
-        la      t4, key_queue
-        add     t4, t4, t1
-        lbu     a0, 0[t4]               ; a0 = queued character
-
-        addi    t1, t1, 1
-        andi    t1, t1, QUEUE_MASK
-        sw      t1, [t0]                ; queue_tail = next_tail
-
-        j       read_key_done
-
-read_key_empty:
-        li      a0, 0
-
-read_key_done:
-        lw      t4, 12[sp]
-        lw      t3, 16[sp]
-        lw      t2, 20[sp]
-        lw      t1, 24[sp]
-        lw      t0, 28[sp]
-
-        addi    sp, sp, 32
-        ret
-
-
-;#-----------------------------------------------------
+;# ----------------------------------------------------
 ;# Data
-;#-----------------------------------------------------
+;# ----------------------------------------------------
 
 key_count:
         defb 0,0,0,0
@@ -357,13 +256,14 @@ key_count:
         defb 0,0,0,0
         defb 0,0,0,0
 
+key_count_end:
+
 
 key_stable:
-        defw 0                          ; 16-bit stable pressed mask
+        defw 0
 
 
 ;# Key order matches raw bit order from scan_keyboard.
-
 keymap:
         defb '*','7','4','1'
         defb '0','8','5','2'

@@ -32,27 +32,33 @@ initialise:
 
         li      t2, INTERRUPT_CONTROLLER_BASE
         sw      zero, INTERRUPT_MODE[t2]        ; level-sensitive UART/timer
-        li      t0, KERNEL_IRQ_ENABLE_MASK
-        sw      t0, INTERRUPT_ENABLES[t2]
+        sw      zero, INTERRUPT_ENABLES[t2]     ; keep external IRQs masked during setup
 
 
         li      t2, CLOCK_BASE
-        li      t0, CLOCK_SETUP
-        sw      t0, CLOCK_STATUS[t2]
+        sw      zero, CLOCK_COUNT[t2]
         li      t0, MODULUS_LIMIT
         sw      t0, CLOCK_MODULUS[t2]
+        li      t0, CLOCK_TERM_CLEAR
+        sw      t0, CLOCK_CLEAR[t2]
+        li      t0, CLOCK_SETUP
+        sw      t0, CLOCK_STATUS[t2]
 
-       ; li      t2, PIN_FUNCTION
-        ;li      t0, USER_UART_PIN_MASK
-        ;sw      t0, [t2]                         ; pins 23/24 -> User_Peripheral.sv
+        li      t2, PIN_FUNCTION
+        li      t0, USER_UART_PIN_MASK
+        sw      t0, [t2]                         ; pins 23/24 -> User_Peripheral.sv
 
-       ; li      t2, USER_OUTPUT_SOURCE
-        ;li      t0, USER_LED_SOURCE_WORD
-        ;sw      t0, [t2]                         ; debug LEDs from user peripheral; LCD stays normal
+        li      t2, USER_OUTPUT_SOURCE
+        li      t0, USER_LED_SOURCE_WORD
+        sw      t0, [t2]                         ; debug LEDs from user peripheral; LCD stays normal
 
         la      sp, machine_stack_base
         call    init_keyboard
         call    init_network_uart
+
+        li      t2, INTERRUPT_CONTROLLER_BASE
+        li      t0, KERNEL_IRQ_ENABLE_MASK
+        sw      t0, INTERRUPT_ENABLES[t2]
 
         li      t0, MSTATUS_MPP_MASK
         csrrc   zero, MSTATUS, t0       ; mret enters user mode when available

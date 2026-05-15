@@ -10,7 +10,10 @@
 /*                                                          AMM/JDG Feb. 2025 */
 /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
-module User_Peripheral (input  wire        clk,           /* System clock     */
+/* Reference copy of the supplied template.  Keep the module name distinct so
+   wildcard user-source loads do not define two different User_Peripheral
+   modules and accidentally instantiate this dummy template in the full system. */
+module User_Peripheral_original (input  wire        clk,           /* System clock     */
                         input  wire        reset,         /* System reset     */
                         input  wire        cs_i,          /* Device select    */
                         input  wire        read_i,        /* Bus read select  */
@@ -88,6 +91,6 @@ assign LCD_RS_o = 1'b0;
 assign LCD_E_o = 1'b0;
 assign LCD_BL_o = 1'b1;
 
-endmodule  // user_periph
+endmodule  // User_Peripheral_original
 
 /*============================================================================*/

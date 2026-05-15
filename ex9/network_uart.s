@@ -39,8 +39,22 @@ init_network_uart:
         sw      zero, [t0]
 
         li      t0, UART_BASE
-        li      t1, UART_CTRL_CLEAR_ERRORS
-        sw      t1, UART_CONTROL[t0]        ; RX + error IRQs, sticky errors clear
+        li      t1, UART_CTRL_CLEAR_ONLY
+        sw      t1, UART_CONTROL[t0]        ; clear stale UART errors before IRQs are exposed
+
+init_network_uart_drain_rx:
+        lw      t1, UART_STATUS[t0]
+        andi    t1, t1, UART_STATUS_RX_READY
+        beqz    t1, init_network_uart_enable_irqs
+        lw      t1, UART_RXDATA[t0]         ; discard any byte captured during reset/setup
+        j       init_network_uart_drain_rx
+
+init_network_uart_enable_irqs:
+        ; TX-only debug bring-up: leave UART RX/error interrupt enables off.
+        ; TX is still usable because net_send_byte polls UART_STATUS_TX_READY.
+        ; Uncomment these two lines when Arduino RX interrupt testing starts.
+        ;li      t1, UART_CTRL_RUNTIME
+        ;sw      t1, UART_CONTROL[t0]        ; enable RX + error IRQs, leave TX-ready IRQ disabled
 
         ret
 

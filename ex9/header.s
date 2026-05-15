@@ -71,6 +71,7 @@ CTRL_WRITE_DATA_E1       EQU 0x0E
 ;# ----------------------------------------------------
 
 CLOCK_BASE               EQU 0x0001_0200
+CLOCK_COUNT              EQU 0x00
 CLOCK_MODULUS            EQU 0x04
 CLOCK_STATUS             EQU 0x0C
 CLOCK_CLEAR              EQU 0x10
@@ -108,7 +109,10 @@ USER_UART_RX_IRQ_MASK    EQU 0x01
 USER_UART_TX_IRQ_MASK    EQU 0x02
 USER_UART_ERR_IRQ_MASK   EQU 0x04
 USER_UART_IRQ_MASK       EQU 0x05
-KERNEL_IRQ_ENABLE_MASK   EQU 0x15
+; TX-only debug bring-up: keep UART RX/error masked at the interrupt controller.
+; ECALL_NET_SEND_BYTE polls UART_STATUS_TX_READY, so transmit does not need IRQs.
+; Normal network mode mask is 0x15: timer + UART RX + UART error.
+KERNEL_IRQ_ENABLE_MASK   EQU 0x10
 
 
 ;# ----------------------------------------------------
@@ -140,6 +144,7 @@ UART_CTRL_IRQ_RX         EQU 0x0100
 UART_CTRL_IRQ_TX         EQU 0x0200
 UART_CTRL_IRQ_ERR        EQU 0x0400
 UART_CTRL_RUNTIME        EQU 0x0500
+UART_CTRL_CLEAR_ONLY     EQU 0x0001_0000
 UART_CTRL_CLEAR_ERRORS   EQU 0x0001_0500
 
 NET_RX_QUEUE_SIZE        EQU 16

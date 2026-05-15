@@ -39,7 +39,11 @@ localparam logic [31:0] STATUS_RX_PIN        = 32'h0000_0100;
 localparam logic [31:0] STATUS_TX_PIN        = 32'h0000_0200;
 
 localparam logic [31:0] CTRL_LOOPBACK        = 32'h0000_0001;
+localparam logic [31:0] CTRL_IRQ_RX          = 32'h0000_0100;
+localparam logic [31:0] CTRL_IRQ_ERR         = 32'h0000_0400;
+localparam logic [31:0] CTRL_RUNTIME_IRQS    = CTRL_IRQ_RX | CTRL_IRQ_ERR;
 localparam logic [31:0] CTRL_CLEAR_ERRORS    = 32'h0001_0000;
+localparam logic [31:0] CTRL_CLEAR_KEEP_IRQS = CTRL_CLEAR_ERRORS | CTRL_RUNTIME_IRQS;
 
 logic        clk;                             /* System clock                 */
 logic        reset;                           /* System reset                 */
@@ -121,11 +125,24 @@ begin
   reset_peripheral();
 
   peripheral_read_32bit(UART_STATUS, read_value);
+  expect(read_value == (STATUS_TX_PIN | STATUS_RX_PIN | STATUS_TX_READY),
+         "STATUS reset value is tx_pin|rx_pin|tx_ready");
   expect((read_value & STATUS_TX_READY) != 0, "TX is ready after reset");
   expect((read_value & STATUS_RX_READY) == 0, "RX is empty after reset");
   expect(port_direction[BOARD_TX_PIN] == 1'b0, "port 24 is configured as TX output");
   expect(port_direction[BOARD_RX_PIN] == 1'b1, "port 23 remains RX input");
   expect(port_out[BOARD_TX_PIN] == 1'b1, "TX output idles high");
+  expect(irq == 4'b0000, "IRQs are low after reset");
+
+  $display("\n--- Software send-poll test: STATUS[0] gates TXDATA writes ---");
+  peripheral_read_32bit(UART_STATUS, read_value);
+  expect((read_value & STATUS_TX_READY) == STATUS_TX_READY,
+         "net_send_wait_ready would exit on reset STATUS");
+  peripheral_write_32bit(UART_TXDATA, 32'h0000_004E);
+  peripheral_read_32bit(UART_TXDATA, read_value);
+  expect(read_value[7:0] == 8'h4E, "TXDATA readback records last accepted byte");
+  wait_for_status(STATUS_TX_BUSY, STATUS_TX_BUSY, 5, "TX core accepts first byte");
+  wait_for_status(STATUS_TX_READY, STATUS_TX_READY, 1200, "TX ready returns after send");
 
   $display("\n--- Internal loopback test: TX byte should return through RX ---");
   peripheral_write_32bit(UART_CTRL, CTRL_LOOPBACK);
@@ -154,16 +171,30 @@ begin
   peripheral_read_32bit(UART_RXDATA, read_value);
   expect(read_value[7:0] == 8'h3C, "external RX byte is 0x3C");
 
+  $display("\n--- IRQ test: RX-ready IRQ follows RXDATA valid/ack ---");
+  peripheral_write_32bit(UART_CTRL, CTRL_RUNTIME_IRQS);
+  drive_uart_rx_byte(8'h66);
+  wait_for_status(STATUS_RX_READY, STATUS_RX_READY, 1200, "IRQ test RX ready");
+  expect(irq[0] == 1'b1, "RX-ready interrupt is asserted on irq_o[0]");
+  peripheral_read_32bit(UART_RXDATA, read_value);
+  expect(read_value[7:0] == 8'h66, "IRQ test RX byte is 0x66");
+  repeat (2) @(posedge clk);
+  expect(irq[0] == 1'b0, "reading RXDATA clears RX-ready interrupt");
+
   $display("\n--- Sticky error test: write TXDATA while TX is not ready ---");
   wait_for_status(STATUS_TX_READY, STATUS_TX_READY, 1200, "TX ready before busy-write test");
   peripheral_write_32bit(UART_TXDATA, 32'h0000_0012);
   peripheral_write_32bit(UART_TXDATA, 32'h0000_0034);
+  peripheral_write_32bit(UART_TXDATA, 32'h0000_0056);
   peripheral_read_32bit(UART_STATUS, read_value);
   expect((read_value & STATUS_TX_WRITE_BUSY) != 0, "busy TX write sets tx_write_busy");
+  expect(irq[2] == 1'b1, "error interrupt is asserted on irq_o[2]");
 
-  peripheral_write_32bit(UART_CTRL, CTRL_CLEAR_ERRORS);
+  peripheral_write_32bit(UART_CTRL, CTRL_CLEAR_KEEP_IRQS);
   peripheral_read_32bit(UART_STATUS, read_value);
   expect((read_value & STATUS_TX_WRITE_BUSY) == 0, "CONTROL bit 16 clears tx_write_busy");
+  repeat (2) @(posedge clk);
+  expect(irq[2] == 1'b0, "clearing sticky errors clears error interrupt");
 
   $display("\n--- Testbench complete: %0d failure(s) ---", failures);
   if (failures == 0) $display("PASS: User_Peripheral UART basic tests passed");

@@ -116,7 +116,11 @@ KERNEL_IRQ_ENABLE_MASK   EQU 0x15
 ;# ----------------------------------------------------
 
 PIN_FUNCTION             EQU 0x0001_0708
+USER_OUTPUT_SOURCE       EQU 0x0001_070C
 USER_UART_PIN_MASK       EQU 0x0180_0000
+; control_io packs LED source in bits 7:0 and LCD source in bits 8/9.
+; Use a word write: byte stores are replicated by store_just before MMIO.
+USER_LED_SOURCE_WORD     EQU 0x0000_00FF  ; user LEDs, normal LCD path
 
 UART_BASE                EQU 0x0002_0000
 UART_TXDATA              EQU 0x00

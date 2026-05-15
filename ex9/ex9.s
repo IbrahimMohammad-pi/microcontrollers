@@ -26,6 +26,8 @@ INCLUDE init.s
 
         la      sp, stack_base
 
+        li     a7, ECALL_CLEAR_DISPLAY
+        ecall
 
 main_loop:
         li      a7, ECALL_READ_KEY

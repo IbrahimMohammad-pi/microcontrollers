@@ -42,13 +42,13 @@ initialise:
         li      t0, MODULUS_LIMIT
         sw      t0, CLOCK_MODULUS[t2]
 
-        li      t2, PIN_FUNCTION
-        li      t0, USER_UART_PIN_MASK
-        sw      t0, [t2]                         ; pins 23/24 -> User_Peripheral.sv
+       ; li      t2, PIN_FUNCTION
+        ;li      t0, USER_UART_PIN_MASK
+        ;sw      t0, [t2]                         ; pins 23/24 -> User_Peripheral.sv
 
-        li      t2, USER_OUTPUT_SOURCE
-        li      t0, USER_LED_SOURCE_WORD
-        sw      t0, [t2]                         ; debug LEDs from user peripheral; LCD stays normal
+       ; li      t2, USER_OUTPUT_SOURCE
+        ;li      t0, USER_LED_SOURCE_WORD
+        ;sw      t0, [t2]                         ; debug LEDs from user peripheral; LCD stays normal
 
         la      sp, machine_stack_base
         call    init_keyboard

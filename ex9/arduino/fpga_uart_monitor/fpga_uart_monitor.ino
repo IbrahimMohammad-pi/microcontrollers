@@ -1,11 +1,13 @@
 #include <SoftwareSerial.h>
 
-// Wire FPGA TX to Arduino D10.
-// Also connect FPGA GND to Arduino GND.
+// FPGA TX -> Arduino D10.
+// Arduino D11 -> 1k -> FPGA RX.
+// FPGA RX -> 2k -> GND.
+// FPGA GND -> Arduino GND.
 const int FPGA_RX_PIN = 10;
-const int UNUSED_TX_PIN = 11;
+const int FPGA_TX_PIN = 11;
 
-SoftwareSerial fpga(FPGA_RX_PIN, UNUSED_TX_PIN);
+SoftwareSerial fpga(FPGA_RX_PIN, FPGA_TX_PIN);
 
 void setup() {
   pinMode(LED_BUILTIN, OUTPUT);
@@ -29,6 +31,7 @@ void loop() {
     Serial.print("  char: ");
     Serial.println((char)byteFromFpga);
 
+    fpga.write(byteFromFpga);
     digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
   }
 }

@@ -109,10 +109,9 @@ USER_UART_RX_IRQ_MASK    EQU 0x01
 USER_UART_TX_IRQ_MASK    EQU 0x02
 USER_UART_ERR_IRQ_MASK   EQU 0x04
 USER_UART_IRQ_MASK       EQU 0x05
-; TX-only debug bring-up: keep UART RX/error masked at the interrupt controller.
-; ECALL_NET_SEND_BYTE polls UART_STATUS_TX_READY, so transmit does not need IRQs.
-; Normal network mode mask is 0x15: timer + UART RX + UART error.
-KERNEL_IRQ_ENABLE_MASK   EQU 0x10
+; Enable timer, UART RX-ready, and UART error interrupts.
+; TX-ready stays disabled because it is high whenever the transmitter is idle.
+KERNEL_IRQ_ENABLE_MASK   EQU 0x15
 
 
 ;# ----------------------------------------------------

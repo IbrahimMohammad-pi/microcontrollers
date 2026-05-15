@@ -47,7 +47,7 @@ init_network_uart_drain_rx:
         andi    t1, t1, UART_STATUS_RX_READY
         beqz    t1, init_network_uart_enable_irqs
         lw      t1, UART_RXDATA[t0]         ; discard any byte captured during reset/setup
-        j       init_network_uart_drain_rx
+        ;j       init_network_uart_drain_rx
 
 init_network_uart_enable_irqs:
         ; TX-only debug bring-up: leave UART RX/error interrupt enables off.

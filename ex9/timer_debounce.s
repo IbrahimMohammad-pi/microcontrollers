@@ -9,11 +9,13 @@
 ;#   init_keyboard
 ;#   handle_timer_irq
 ;#   read_key
+;#   get_ticks
 ;#
 ;# Inputs/outputs:
 ;#   init_keyboard: no input or output.
 ;#   handle_timer_irq: called by mhandler.s on each timer interrupt.
 ;#   read_key: returns a0 = 0 if empty, otherwise one ASCII key character.
+;#   get_ticks: returns a0 = number of 5 ms timer ticks since boot.
 ;#
 ;# Clobbers/preserved registers:
 ;#   handle_timer_irq relies on mhandler.s preserving t0, t1, and ra; it saves
@@ -56,6 +58,7 @@ handle_timer_irq:
         sw      t5, 4[sp]
         sw      t6, 0[sp]
 
+        call    increment_kernel_ticks
         call    scan_keyboard
         call    timer_debounce
 
@@ -95,9 +98,22 @@ read_key_empty:
         ret
 
 
+get_ticks:
+        la      t0, kernel_ticks
+        lw      a0, [t0]
+        ret
+
+
 ;# ----------------------------------------------------
 ;# Private helpers
 ;# ----------------------------------------------------
+
+increment_kernel_ticks:
+        la      t0, kernel_ticks
+        lw      t1, [t0]
+        addi    t1, t1, 1
+        sw      t1, [t0]
+        ret
 
 scan_keyboard:
         li      t0, PIO
@@ -287,4 +303,8 @@ queue_tail:
 
 
 queue_overflow:
+        defw 0
+
+
+kernel_ticks:
         defw 0

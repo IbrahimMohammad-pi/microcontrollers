@@ -85,14 +85,13 @@ ecall_handler:
 
 ecall_jump:
         defw ecall_0
-        defw read_clock_term
         defw clear_display
-        defw read_button
         defw read_key
         defw net_send_byte
         defw net_recv_byte
         defw net_status
         defw net_clear_errors
+        defw get_ticks
 
 
 external_interrupt_handler:

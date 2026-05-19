@@ -211,6 +211,14 @@ initial begin
 
   wait_for_tx_idle("TX wire idle after waveform capture");
 
+  $display("\n--- RX noise rejection test: glitches and bad stop bits are ignored ---");
+
+  drive_rx_low_glitch((UART_BIT_CYCLES * 3) / 4);
+  expect_rx_empty("sub-bit low pulse does not create RXDATA");
+
+  drive_uart_rx_bad_stop(8'hF0);
+  expect_rx_empty("bad stop bit frame does not create RXDATA");
+
   $display("\n--- External RX injection test: drive port_in[23] like Arduino TX ---");
 
   drive_uart_rx_byte(8'h3C);
@@ -438,6 +446,18 @@ begin
 end
 endtask
 
+/* Confirm no receive byte is pending */
+
+task automatic expect_rx_empty(input string description);
+  logic [31:0] status_value;
+begin
+  repeat (50) @(posedge clk);
+  peripheral_read_32bit(UART_STATUS, status_value, 1'b1);
+
+  tb_expect((status_value & STATUS_RX_READY) == 0, description);
+end
+endtask
+
 /* Send one byte through the memory-mapped UART */
 
 task automatic uart_send_byte(input logic [7:0] byte_value);
@@ -515,6 +535,38 @@ begin
 
   drive_rx_level(1'b1, UART_BIT_CYCLES);
   drive_rx_level(1'b1, UART_BIT_CYCLES);
+end
+endtask
+
+/* Drive a false start pulse that is too short to be a UART frame */
+
+task automatic drive_rx_low_glitch(input int low_cycles);
+begin
+  $display("%t Driving short RX low pulse for %0d cycles",
+           $time, low_cycles);
+
+  drive_rx_level(1'b1, UART_BIT_CYCLES);
+  drive_rx_level(1'b0, low_cycles);
+  drive_rx_level(1'b1, UART_BIT_CYCLES * 2);
+end
+endtask
+
+/* Drive a UART-looking frame with an invalid low stop bit */
+
+task automatic drive_uart_rx_bad_stop(input logic [7:0] byte_value);
+begin
+  $display("%t Driving RX byte %h with bad stop bit into port_in[%0d]",
+           $time, byte_value, BOARD_RX_PIN);
+
+  drive_rx_level(1'b1, UART_BIT_CYCLES);
+  drive_rx_level(1'b0, UART_BIT_CYCLES);
+
+  for (int bit_index = 0; bit_index < 8; bit_index++) begin
+    drive_rx_level(byte_value[bit_index], UART_BIT_CYCLES);
+  end
+
+  drive_rx_level(1'b0, UART_BIT_CYCLES);
+  drive_rx_level(1'b1, UART_BIT_CYCLES * 2);
 end
 endtask
 

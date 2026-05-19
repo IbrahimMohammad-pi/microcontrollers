@@ -40,7 +40,9 @@
 /* UART TX/RX logic below is adapted from SystemVerilog-UART-master
    (MIT License, copyright 2019 Yuya Kudo). The original used SystemVerilog
    interfaces; these local helper modules keep the same valid/ready handshake
-   but use plain ports so this file remains easy to integrate with the lab flow. */
+   but use plain ports so this file remains easy to integrate with the lab flow.
+   The RX path also validates the start and stop bits so short noise pulses and
+   malformed frames do not become random received bytes. */
 /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
 module User_Peripheral (
@@ -358,7 +360,10 @@ module user_uart_rx #(
   localparam int LB_DATA_WIDTH    = $clog2(DATA_WIDTH),
   localparam int PULSE_WIDTH      = CLK_FREQ / BAUD_RATE,
   localparam int LB_PULSE_WIDTH   = $clog2(PULSE_WIDTH),
-  localparam int HALF_PULSE_WIDTH = PULSE_WIDTH / 2
+  localparam int HALF_PULSE_WIDTH = PULSE_WIDTH / 2,
+  localparam int START_CONFIRM_CYCLES = PULSE_WIDTH - (PULSE_WIDTH / 8),
+  localparam int FIRST_DATA_CYCLES =
+    PULSE_WIDTH + HALF_PULSE_WIDTH - START_CONFIRM_CYCLES
 ) (
   input  logic                  rx_sig,
   output logic [DATA_WIDTH-1:0] rx_data,
@@ -419,6 +424,7 @@ always_ff @(posedge clk) begin
 end
 
 typedef enum logic [1:0] {
+  STT_START,
   STT_DATA,
   STT_STOP,
   STT_WAIT
@@ -429,6 +435,7 @@ statetype state;
 logic [DATA_WIDTH-1:0]   data_tmp_r;
 logic [LB_DATA_WIDTH:0]  data_cnt;
 logic [LB_PULSE_WIDTH:0] clk_cnt;
+logic                    idle_seen;
 
 always_ff @(posedge clk) begin
   if (!rstn) begin
@@ -436,6 +443,7 @@ always_ff @(posedge clk) begin
     data_tmp_r <= '0;
     data_cnt   <= '0;
     clk_cnt    <= '0;
+    idle_seen  <= 1'b0;
   end
   else begin
     case (state)
@@ -456,31 +464,53 @@ always_ff @(posedge clk) begin
         end
       end
 
+      STT_START: begin
+        if (0 < clk_cnt) begin
+          clk_cnt <= clk_cnt - 1'b1;
+        end
+        else if (sig_r == 1'b0) begin
+          /* Confirm most of the start bit before trusting the frame. */
+          state    <= STT_DATA;
+          clk_cnt  <= FIRST_DATA_CYCLES;
+          data_cnt <= '0;
+        end
+        else begin
+          state     <= STT_WAIT;
+          idle_seen <= 1'b1;
+        end
+      end
+
       STT_STOP: begin
         if (0 < clk_cnt) begin
           clk_cnt <= clk_cnt - 1'b1;
         end
-        else if (sig_r) begin
-          state <= STT_WAIT;
+        else begin
+          /* A low stop bit means the frame was malformed; drop the byte. */
+          state     <= STT_WAIT;
+          idle_seen <= 1'b0;
         end
       end
 
       STT_WAIT: begin
-        if (sig_r == 1'b0) begin
-          clk_cnt  <= PULSE_WIDTH + HALF_PULSE_WIDTH;
-          data_cnt <= '0;
-          state    <= STT_DATA;
+        if (sig_r == 1'b1) begin
+          idle_seen <= 1'b1;
+        end
+        else if (idle_seen) begin
+          idle_seen <= 1'b0;
+          clk_cnt   <= START_CONFIRM_CYCLES;
+          state     <= STT_START;
         end
       end
 
       default: begin
-        state <= STT_WAIT;
+        state     <= STT_WAIT;
+        idle_seen <= 1'b0;
       end
     endcase
   end
 end
 
-assign rx_done = (state == STT_STOP) && (clk_cnt == 0);
+assign rx_done = (state == STT_STOP) && (clk_cnt == 0) && sig_r;
 
 logic [DATA_WIDTH-1:0] data_r;
 logic                  valid_r;

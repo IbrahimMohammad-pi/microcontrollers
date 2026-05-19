@@ -3,25 +3,19 @@ KMD
 00000000:             ; ;# ex9.s
 00000000:             ; ;#
 00000000:             ; ;# Purpose:
-00000000:             ; ;#   User program for Ex9. Keypad presses are printed locally and sent to the
-00000000:             ; ;#   Arduino/network bridge. Bytes received from the bridge are printed locally.
+00000000:             ; ;#   User-level Simon Says game for Ex9. The kernel owns hardware mechanisms
+00000000:             ; ;#   (timer/keypad interrupts, LCD byte writes, UART byte queues); this program
+00000000:             ; ;#   owns the game architecture, packet protocol, state machine, and sequence
+00000000:             ; ;#   checking.
 00000000:             ; ;#
-00000000:             ; ;# Exported labels:
-00000000:             ; ;#   main_loop
-00000000:             ; ;#   stack_limit
-00000000:             ; ;#   stack_base
+00000000:             ; ;# Demo model:
+00000000:             ; ;#   FPGA keypad/LCD = Simon console
+00000000:             ; ;#   Arduino         = tiny UART server that supplies random sequence steps
 00000000:             ; ;#
-00000000:             ; ;# Inputs/outputs:
-00000000:             ; ;#   ECALL_READ_KEY returns a0 = 0 or an ASCII key.
-00000000:             ; ;#   ECALL_NET_RECV_BYTE returns a1 = 1 when a0 contains a received byte.
-00000000:             ; ;#
-00000000:             ; ;# Clobbers/preserved registers:
-00000000:             ; ;#   Clobbers a0, a1, and a7 in the user loop.
-00000000:             ; ;#
-00000000:             ; ;# Hardware timing notes:
-00000000:             ; ;#   UART hardware is isolated behind kernel ECALLs and interrupts.
+00000000:             ; ;# Packet format:
+00000000:             ; ;#   0xA5, type, payload, type XOR payload XOR 0x5A
 00000000:             ; ;#=====================================================
-00000000:             ; 
+00000000:             ;
 00000000:             ; INCLUDE init.s
 00000000:             ; ;#=====================================================
 00000000:             ; ;# init.s
@@ -47,7 +41,7 @@ KMD
 00000000:             ; ;#   UART RX/error interrupts are level-sensitive and are cleared at the
 00000000:             ; ;#   User_Peripheral.sv source by reading RXDATA or clearing sticky errors.
 00000000:             ; ;#=====================================================
-00000000:             ; 
+00000000:             ;
 00000000:             ; INCLUDE header.s
 00000000:             ; ;#=====================================================
 00000000:             ; ;# header.s
@@ -69,45 +63,44 @@ KMD
 00000000:             ; ;#   KEY_SCAN_SETTLE_CYCLES documents the mandatory delay after PIO_CLEAR
 00000000:             ; ;#   before the next row PIO_SET.
 00000000:             ; ;#=====================================================
-00000000:             ; 
+00000000:             ;
 00000000:             ; ORG 0x0000_0000
-00000000:             ; 
+00000000:             ;
 00000000:             ; ;# ----------------------------------------------------
 00000000:             ; ;# ECALL service numbers
 00000000:             ; ;# ----------------------------------------------------
-00000000:             ; 
+00000000:             ;
 00000000:             ; ECALL_PRINT_CHAR         EQU 0
-00000000:             ; ECALL_READ_CLOCK_TERM    EQU 1
-00000000:             ; ECALL_CLEAR_DISPLAY      EQU 2
-00000000:             ; ECALL_READ_BUTTONS       EQU 3
-00000000:             ; ECALL_READ_KEY           EQU 4
-00000000:             ; ECALL_NET_SEND_BYTE      EQU 5
-00000000:             ; ECALL_NET_RECV_BYTE      EQU 6
-00000000:             ; ECALL_NET_STATUS         EQU 7
-00000000:             ; ECALL_NET_CLEAR_ERRORS   EQU 8
-00000000:             ; ECALL_SERVICE_COUNT      EQU 9
-00000000:             ; 
-00000000:             ; 
+00000000:             ; ECALL_CLEAR_DISPLAY      EQU 1
+00000000:             ; ECALL_READ_KEY           EQU 2
+00000000:             ; ECALL_NET_SEND_BYTE      EQU 3
+00000000:             ; ECALL_NET_RECV_BYTE      EQU 4
+00000000:             ; ECALL_NET_STATUS         EQU 5
+00000000:             ; ECALL_NET_CLEAR_ERRORS   EQU 6
+00000000:             ; ECALL_GET_TICKS          EQU 7
+00000000:             ; ECALL_SERVICE_COUNT      EQU 8
+00000000:             ;
+00000000:             ;
 00000000:             ; ;# ----------------------------------------------------
 00000000:             ; ;# Simple I/O port
 00000000:             ; ;# ----------------------------------------------------
-00000000:             ; 
+00000000:             ;
 00000000:             ; Port_area                EQU 0x0001_0000
 00000000:             ; LED_port                 EQU 0x0
 00000000:             ; Buttons                  EQU 0x1
-00000000:             ; 
-00000000:             ; 
+00000000:             ;
+00000000:             ;
 00000000:             ; ;# ----------------------------------------------------
 00000000:             ; ;# LCD
 00000000:             ; ;# ----------------------------------------------------
-00000000:             ; 
+00000000:             ;
 00000000:             ; LCD_BASE                 EQU 0x0001_0100
 00000000:             ; LCD_CLEAR                EQU 0b00_0000_0001
 00000000:             ; LCD_DATA_PORT            EQU 0
 00000000:             ; LCD_CTRL_PORT            EQU 1
 00000000:             ; LCD_BUSY_MASK            EQU 0x80
 00000000:             ; LCD_PULSE_DELAY          EQU 10
-00000000:             ; 
+00000000:             ;
 00000000:             ; ;# Control bytes keep the LCD backlight on: [BL][E][RS][RW].
 00000000:             ; CTRL_READ_E0             EQU 0x09
 00000000:             ; CTRL_READ_E1             EQU 0x0D
@@ -115,31 +108,31 @@ KMD
 00000000:             ; CTRL_WRITE_CMD_E1        EQU 0x0C
 00000000:             ; CTRL_WRITE_DATA_E0       EQU 0x0A
 00000000:             ; CTRL_WRITE_DATA_E1       EQU 0x0E
-00000000:             ; 
-00000000:             ; 
+00000000:             ;
+00000000:             ;
 00000000:             ; ;# ----------------------------------------------------
 00000000:             ; ;# Clock/timer
 00000000:             ; ;# ----------------------------------------------------
-00000000:             ; 
+00000000:             ;
 00000000:             ; CLOCK_BASE               EQU 0x0001_0200
 00000000:             ; CLOCK_COUNT              EQU 0x00
 00000000:             ; CLOCK_MODULUS            EQU 0x04
 00000000:             ; CLOCK_STATUS             EQU 0x0C
 00000000:             ; CLOCK_CLEAR              EQU 0x10
 00000000:             ; CLOCK_SET                EQU 0x14
-00000000:             ; 
+00000000:             ;
 00000000:             ; MODULUS_LIMIT            EQU 1_000
 00000000:             ; CLOCK_SETUP              EQU 0b11011
 00000000:             ; CLOCK_TERM               EQU 0x80_00_00_00
 00000000:             ; CLOCK_TERM_CLEAR         EQU 0x00_00_00_10
 00000000:             ; TIMER_IRQ_MASK           EQU 0x10
 00000000:             ; TIMER_TICK_MS            EQU 5
-00000000:             ; 
-00000000:             ; 
+00000000:             ;
+00000000:             ;
 00000000:             ; ;# ----------------------------------------------------
 00000000:             ; ;# Interrupt controller and trap CSR values
 00000000:             ; ;# ----------------------------------------------------
-00000000:             ; 
+00000000:             ;
 00000000:             ; INTERRUPT_CONTROLLER_BASE EQU 0x0001_0400
 00000000:             ; INTERRUPT_INPUTS         EQU 0x00
 00000000:             ; INTERRUPT_ENABLES        EQU 0x04
@@ -148,48 +141,47 @@ KMD
 00000000:             ; INTERRUPT_EDGE_CLEAR     EQU 0x10
 00000000:             ; INTERRUPT_EDGE_SET       EQU 0x14
 00000000:             ; INTERRUPT_OUTPUT         EQU 0x1C
-00000000:             ; 
+00000000:             ;
 00000000:             ; MCAUSE_CODE_MASK         EQU 0x7FF
 00000000:             ; MCAUSE_U_ECALL           EQU 8
 00000000:             ; MCAUSE_MACHINE_EXTERNAL  EQU 11
 00000000:             ; MSTATUS_MPP_MASK         EQU 0x1800
 00000000:             ; MSTATUS_MPIE             EQU 0x80
 00000000:             ; MIE_MEIE                 EQU 0x800
-00000000:             ; 
+00000000:             ;
 00000000:             ; USER_UART_RX_IRQ_MASK    EQU 0x01
 00000000:             ; USER_UART_TX_IRQ_MASK    EQU 0x02
 00000000:             ; USER_UART_ERR_IRQ_MASK   EQU 0x04
 00000000:             ; USER_UART_IRQ_MASK       EQU 0x05
-00000000:             ; ; TX-only debug bring-up: keep UART RX/error masked at the interrupt controller.
-00000000:             ; ; ECALL_NET_SEND_BYTE polls UART_STATUS_TX_READY, so transmit does not need IRQs.
-00000000:             ; ; Normal network mode mask is 0x15: timer + UART RX + UART error.
-00000000:             ; KERNEL_IRQ_ENABLE_MASK   EQU 0x10
-00000000:             ; 
-00000000:             ; 
+00000000:             ; ; Enable timer, UART RX-ready, and UART error interrupts.
+00000000:             ; ; TX-ready stays disabled because it is high whenever the transmitter is idle.
+00000000:             ; KERNEL_IRQ_ENABLE_MASK   EQU 0x15
+00000000:             ;
+00000000:             ;
 00000000:             ; ;# ----------------------------------------------------
 00000000:             ; ;# User peripheral UART / Arduino network link
 00000000:             ; ;# ----------------------------------------------------
-00000000:             ; 
+00000000:             ;
 00000000:             ; PIN_FUNCTION             EQU 0x0001_0708
 00000000:             ; USER_OUTPUT_SOURCE       EQU 0x0001_070C
 00000000:             ; USER_UART_PIN_MASK       EQU 0x0180_0000
 00000000:             ; ; control_io packs LED source in bits 7:0 and LCD source in bits 8/9.
 00000000:             ; ; Use a word write: byte stores are replicated by store_just before MMIO.
 00000000:             ; USER_LED_SOURCE_WORD     EQU 0x0000_00FF  ; user LEDs, normal LCD path
-00000000:             ; 
+00000000:             ;
 00000000:             ; UART_BASE                EQU 0x0002_0000
 00000000:             ; UART_TXDATA              EQU 0x00
 00000000:             ; UART_RXDATA              EQU 0x04
 00000000:             ; UART_STATUS              EQU 0x08
 00000000:             ; UART_CONTROL             EQU 0x0C
-00000000:             ; 
+00000000:             ;
 00000000:             ; UART_STATUS_TX_READY     EQU 0x01
 00000000:             ; UART_STATUS_TX_BUSY      EQU 0x02
 00000000:             ; UART_STATUS_RX_READY     EQU 0x04
 00000000:             ; UART_STATUS_RX_OVERRUN   EQU 0x08
 00000000:             ; UART_STATUS_TX_WR_BUSY   EQU 0x10
 00000000:             ; UART_STATUS_ERROR_MASK   EQU 0x18
-00000000:             ; 
+00000000:             ;
 00000000:             ; UART_CTRL_LOOPBACK       EQU 0x0001
 00000000:             ; UART_CTRL_IRQ_RX         EQU 0x0100
 00000000:             ; UART_CTRL_IRQ_TX         EQU 0x0200
@@ -197,27 +189,27 @@ KMD
 00000000:             ; UART_CTRL_RUNTIME        EQU 0x0500
 00000000:             ; UART_CTRL_CLEAR_ONLY     EQU 0x0001_0000
 00000000:             ; UART_CTRL_CLEAR_ERRORS   EQU 0x0001_0500
-00000000:             ; 
+00000000:             ;
 00000000:             ; NET_RX_QUEUE_SIZE        EQU 16
 00000000:             ; NET_RX_QUEUE_MASK        EQU 15
-00000000:             ; 
+00000000:             ;
 00000000:             ; NET_STATUS_RX_AVAILABLE  EQU 0x01
 00000000:             ; NET_STATUS_TX_READY      EQU 0x02
 00000000:             ; NET_STATUS_RX_OVERFLOW   EQU 0x04
 00000000:             ; NET_STATUS_UART_OVERRUN  EQU 0x08
 00000000:             ; NET_STATUS_UART_TX_BUSY  EQU 0x10
-00000000:             ; 
-00000000:             ; 
+00000000:             ;
+00000000:             ;
 00000000:             ; ;# ----------------------------------------------------
 00000000:             ; ;# Keyboard PIO
 00000000:             ; ;# ----------------------------------------------------
-00000000:             ; 
+00000000:             ;
 00000000:             ; PIO                      EQU 0x0001_0300
 00000000:             ; PIO_DATA                 EQU 0
 00000000:             ; PIO_DIRECTION            EQU 0x04
 00000000:             ; PIO_CLEAR                EQU 0x08
 00000000:             ; PIO_SET                  EQU 0x0C
-00000000:             ; 
+00000000:             ;
 00000000:             ; KEYPAD_ROW_DIRECTION     EQU 0xFFFFF0FF
 00000000:             ; KEYPAD_ROW_MASK          EQU 0x00000F00
 00000000:             ; KEYPAD_FIRST_ROW         EQU 0x00000800
@@ -225,34 +217,34 @@ KMD
 00000000:             ; KEYPAD_COLUMN_SHIFT      EQU 12
 00000000:             ; KEYPAD_COLUMN_MASK       EQU 0xF
 00000000:             ; KEY_SCAN_SETTLE_CYCLES   EQU 8
-00000000:             ; 
-00000000:             ; 
+00000000:             ;
+00000000:             ;
 00000000:             ; ;# ----------------------------------------------------
 00000000:             ; ;# Debounce, queue, and stack sizes
 00000000:             ; ;# ----------------------------------------------------
-00000000:             ; 
+00000000:             ;
 00000000:             ; DEBOUNCE_MAX             EQU 4
 00000000:             ; QUEUE_SIZE               EQU 16
 00000000:             ; QUEUE_MASK               EQU 15
-00000000:             ; 
-00000000:             ; USER_STACK_BYTES         EQU 100
+00000000:             ;
+00000000:             ; USER_STACK_BYTES         EQU 256
 00000000:             ; MACHINE_STACK_BYTES      EQU 500
-00000000:             ; 
-00000000:             ; 
+00000000:             ;
+00000000:             ;
 00000000:             ; initialise:
 00000000: 000103B7    ;         li      t2, LCD_BASE
-00000004: 10038393    ; 
+00000004: 10038393    ;
 00000008: 00100293    ;         li      t0, LCD_CLEAR
 0000000C: 00539023    ;         sh      t0, [t2]
-00000010:             ; 
+00000010:             ;
 00000010: 000103B7    ;         li      t2, INTERRUPT_CONTROLLER_BASE
-00000014: 40038393    ; 
+00000014: 40038393    ;
 00000018: 0003A623    ;         sw      zero, INTERRUPT_MODE[t2]        ; level-sensitive UART/timer
 0000001C: 0003A223    ;         sw      zero, INTERRUPT_ENABLES[t2]     ; keep external IRQs masked during setup
-00000020:             ; 
-00000020:             ; 
+00000020:             ;
+00000020:             ;
 00000020: 000103B7    ;         li      t2, CLOCK_BASE
-00000024: 20038393    ; 
+00000024: 20038393    ;
 00000028: 0003A023    ;         sw      zero, CLOCK_COUNT[t2]
 0000002C: 3E800293    ;         li      t0, MODULUS_LIMIT
 00000030: 0053A223    ;         sw      t0, CLOCK_MODULUS[t2]
@@ -260,49 +252,49 @@ KMD
 00000038: 0053A823    ;         sw      t0, CLOCK_CLEAR[t2]
 0000003C: 01B00293    ;         li      t0, CLOCK_SETUP
 00000040: 0053A623    ;         sw      t0, CLOCK_STATUS[t2]
-00000044:             ; 
+00000044:             ;
 00000044: 000103B7    ;         li      t2, PIN_FUNCTION
-00000048: 70838393    ; 
+00000048: 70838393    ;
 0000004C: 018002B7    ;         li      t0, USER_UART_PIN_MASK
 00000050: 0053A023    ;         sw      t0, [t2]                         ; pins 23/24 -> User_Peripheral.sv
-00000054:             ; 
+00000054:             ;
 00000054: 000103B7    ;         li      t2, USER_OUTPUT_SOURCE
-00000058: 70C38393    ; 
+00000058: 70C38393    ;
 0000005C: 0FF00293    ;         li      t0, USER_LED_SOURCE_WORD
 00000060: 0053A023    ;         sw      t0, [t2]                         ; debug LEDs from user peripheral; LCD stays n
                       ; ormal
-00000064:             ; 
+00000064:             ;
 00000064: 00001117    ;         la      sp, machine_stack_base
-00000068: 92810113    ; 
-0000006C: 290000EF    ;         call    init_keyboard
-00000070: 504000EF    ;         call    init_network_uart
-00000074:             ; 
+00000068: 92010113    ;
+0000006C: 250000EF    ;         call    init_keyboard
+00000070: 4F4000EF    ;         call    init_network_uart
+00000074:             ;
 00000074: 000103B7    ;         li      t2, INTERRUPT_CONTROLLER_BASE
-00000078: 40038393    ; 
-0000007C: 01000293    ;         li      t0, KERNEL_IRQ_ENABLE_MASK
+00000078: 40038393    ;
+0000007C: 01500293    ;         li      t0, KERNEL_IRQ_ENABLE_MASK
 00000080: 0053A223    ;         sw      t0, INTERRUPT_ENABLES[t2]
-00000084:             ; 
+00000084:             ;
 00000084: 000022B7    ;         li      t0, MSTATUS_MPP_MASK
-00000088: 80028293    ; 
+00000088: 80028293    ;
 0000008C: 3002B073    ;         csrrc   zero, MSTATUS, t0       ; mret enters user mode when available
-00000090:             ; 
+00000090:             ;
 00000090: 08000293    ;         li      t0, MSTATUS_MPIE
 00000094: 3002A073    ;         csrrs   zero, MSTATUS, t0       ; mret restores MIE from MPIE
-00000098:             ; 
+00000098:             ;
 00000098: 00001337    ;         li      t1, MIE_MEIE
-0000009C: 80030313    ; 
+0000009C: 80030313    ;
 000000A0: 30432073    ;         csrrs   zero, MIE, t1
-000000A4:             ; 
+000000A4:             ;
 000000A4: 00000297    ;         la      t0, mhandler
-000000A8: 02028293    ; 
+000000A8: 02028293    ;
 000000AC: 30529073    ;         csrw    MTVEC, t0
 000000B0: 34011073    ;         csrw    MSCRATCH, sp            ; handler swaps user sp with this stack
 000000B4: 00040097    ;         la      ra, user_code
-000000B8: F4C08093    ; 
+000000B8: F4C08093    ;
 000000BC: 34109073    ;         csrw    MEPC, ra
 000000C0: 30200073    ;         mret
-000000C4:             ; 
-000000C4:             ; INCLUDE mhandler.s 
+000000C4:             ;
+000000C4:             ; INCLUDE mhandler.s
 000000C4:             ; ;#=====================================================
 000000C4:             ; ;# mhandler.s
 000000C4:             ; ;#
@@ -331,39 +323,39 @@ KMD
 000000C4:             ; ;#   The dispatcher needs t0/t1, and jalr/calls need ra. Timer code relies on
 000000C4:             ; ;#   those three already being protected and saves only t2-t6 itself.
 000000C4:             ; ;#=====================================================
-000000C4:             ; 
+000000C4:             ;
 000000C4:             ; mhandler:
 000000C4: 34011173    ;         csrrw   sp, MSCRATCH, sp
-000000C8:             ; 
+000000C8:             ;
 000000C8: FF410113    ;         addi    sp, sp, -12
 000000CC: 00512023    ;         sw      t0, 0[sp]
 000000D0: 00612223    ;         sw      t1, 4[sp]
 000000D4: 00112423    ;         sw      ra, 8[sp]
-000000D8:             ; 
+000000D8:             ;
 000000D8: 342022F3    ;         csrr    t0, MCAUSE
 000000DC: 0002C863    ;         bltz    t0, dispatch_interrupt
-000000E0:             ; 
+000000E0:             ;
 000000E0:             ; dispatch_exception:
 000000E0: 00800313    ;         li      t1, MCAUSE_U_ECALL
 000000E4: 02628E63    ;         beq     t0, t1, ecall_handler
 000000E8: 0140006F    ;         j       trap_return_exception
-000000EC:             ; 
+000000EC:             ;
 000000EC:             ; dispatch_interrupt:
 000000EC: 7FF2F293    ;         andi    t0, t0, MCAUSE_CODE_MASK
 000000F0: 00B00313    ;         li      t1, MCAUSE_MACHINE_EXTERNAL
-000000F4: 06628A63    ;         beq     t0, t1, external_interrupt_handler
+000000F4: 06628863    ;         beq     t0, t1, external_interrupt_handler
 000000F8: 0100006F    ;         j       trap_return_interrupt
-000000FC:             ; 
-000000FC:             ; 
+000000FC:             ;
+000000FC:             ;
 000000FC:             ; ;# ----------------------------------------------------
 000000FC:             ; ;# Return paths
 000000FC:             ; ;# ----------------------------------------------------
-000000FC:             ; 
+000000FC:             ;
 000000FC:             ; trap_return_exception:
 000000FC: 341022F3    ;         csrr    t0, MEPC
 00000100: 00428293    ;         addi    t0, t0, 4
 00000104: 34129073    ;         csrw    MEPC, t0
-00000108:             ; 
+00000108:             ;
 00000108:             ; trap_return_interrupt:
 00000108:             ; trap_restore:
 00000108: 00012283    ;         lw      t0, 0[sp]
@@ -372,943 +364,1474 @@ KMD
 00000114: 00C10113    ;         addi    sp, sp, 12
 00000118: 34011173    ;         csrrw   sp, MSCRATCH, sp
 0000011C: 30200073    ;         mret
-00000120:             ; 
-00000120:             ; 
+00000120:             ;
+00000120:             ;
 00000120:             ; ;# ----------------------------------------------------
 00000120:             ; ;# Exported routines
 00000120:             ; ;# ----------------------------------------------------
-00000120:             ; 
+00000120:             ;
 00000120:             ; ecall_handler:
-00000120: 00900313    ;         li      t1, ECALL_SERVICE_COUNT
+00000120: 00800313    ;         li      t1, ECALL_SERVICE_COUNT
 00000124: 00000297    ;         la      t0, ecall_jump
-00000128: 02028293    ; 
+00000128: 02028293    ;
 0000012C: FC68F8E3    ;         bgeu    a7, t1, trap_return_exception
 00000130: 00289313    ;         slli    t1, a7, 2
 00000134: 006282B3    ;         add     t0, t0, t1
 00000138: 0002A283    ;         lw      t0, [t0]
 0000013C: 000280E7    ;         jalr    t0
 00000140: FBDFF06F    ;         j       trap_return_exception
-00000144:             ; 
+00000144:             ;
 00000144:             ; ecall_jump:
-00000144: 000001DC    ;         defw ecall_0
-00000148: 000002A4    ;         defw read_clock_term
-0000014C: 000002D4    ;         defw clear_display
-00000150: 000002F0    ;         defw read_button
-00000154: 00000364    ;         defw read_key
-00000158: 00000670    ;         defw net_send_byte
-0000015C: 00000688    ;         defw net_recv_byte
-00000160: 000006D4    ;         defw net_status
-00000164: 0000074C    ;         defw net_clear_errors
-00000168:             ; 
-00000168:             ; 
-00000168:             ; external_interrupt_handler:
-00000168: FEC10113    ;         addi    sp, sp, -20
-0000016C: 00712823    ;         sw      t2, 16[sp]
-00000170: 01C12623    ;         sw      t3, 12[sp]
-00000174: 01D12423    ;         sw      t4, 8[sp]
-00000178: 01E12223    ;         sw      t5, 4[sp]
-0000017C: 01F12023    ;         sw      t6, 0[sp]
-00000180:             ; 
-00000180: 000102B7    ;         li      t0, INTERRUPT_CONTROLLER_BASE
-00000184: 40028293    ; 
-00000188: 0082A303    ;         lw      t1, INTERRUPT_REQUESTS[t0]
-0000018C:             ; 
-0000018C: 01037293    ;         andi    t0, t1, TIMER_IRQ_MASK
-00000190: 00028C63    ;         beqz    t0, external_interrupt_check_uart
-00000194:             ; 
-00000194: 000102B7    ;         li      t0, CLOCK_BASE
-00000198: 20028293    ; 
-0000019C:             ; 
-0000019C: 01000313    ;         li      t1, CLOCK_TERM_CLEAR
-000001A0: 0062A823    ;         sw      t1, CLOCK_CLEAR[t0]
-000001A4:             ; 
-000001A4: 17C000EF    ;         call    handle_timer_irq
-000001A8:             ; 
-000001A8:             ; external_interrupt_check_uart:
-000001A8: 000102B7    ;         li      t0, INTERRUPT_CONTROLLER_BASE
-000001AC: 40028293    ; 
-000001B0: 0082A303    ;         lw      t1, INTERRUPT_REQUESTS[t0]
-000001B4: 00537293    ;         andi    t0, t1, USER_UART_IRQ_MASK
-000001B8: 00028463    ;         beqz    t0, external_interrupt_done
-000001BC:             ; 
-000001BC: 40C000EF    ;         call    network_handle_uart_irq
-000001C0:             ; 
-000001C0:             ; external_interrupt_done:
-000001C0: 00012F83    ;         lw      t6, 0[sp]
-000001C4: 00412F03    ;         lw      t5, 4[sp]
-000001C8: 00812E83    ;         lw      t4, 8[sp]
-000001CC: 00C12E03    ;         lw      t3, 12[sp]
-000001D0: 01012383    ;         lw      t2, 16[sp]
-000001D4: 01410113    ;         addi    sp, sp, 20
-000001D8: F31FF06F    ;         j       trap_return_interrupt
-000001DC:             ; 
-000001DC:             ; INCLUDE print_char.s
-000001DC:             ; ;#=====================================================
-000001DC:             ; ;# print_char.s
-000001DC:             ; ;#
-000001DC:             ; ;# Purpose:
-000001DC:             ; ;#   Shared HD44780 LCD backend plus ECALL_PRINT_CHAR entry point.
-000001DC:             ; ;#
-000001DC:             ; ;# Exported labels:
-000001DC:             ; ;#   ecall_0
-000001DC:             ; ;#   print_character
-000001DC:             ; ;#   write_data
-000001DC:             ; ;#   write_command
-000001DC:             ; ;#   delay
-000001DC:             ; ;#
-000001DC:             ; ;# Inputs/outputs:
-000001DC:             ; ;#   print_character/write_data: a0 = character byte, no output.
-000001DC:             ; ;#   write_command: a0 = command byte, no output.
-000001DC:             ; ;#
-000001DC:             ; ;# Clobbers/preserved registers:
-000001DC:             ; ;#   Clobbers a0 and t0-t2. Preserves ra across private helper calls.
-000001DC:             ; ;#
-000001DC:             ; ;# Hardware timing notes:
-000001DC:             ; ;#   The LCD busy flag is sampled with RS=0/RW=1. The enable line is held
-000001DC:             ; ;#   high for LCD_PULSE_DELAY iterations before data/status is trusted.
-000001DC:             ; ;#=====================================================
-000001DC:             ; 
-000001DC:             ; 
-000001DC:             ; ;# ----------------------------------------------------
-000001DC:             ; ;# Exported routines
-000001DC:             ; ;# ----------------------------------------------------
-000001DC:             ; 
-000001DC:             ; ecall_0:
-000001DC:             ; print_character:
-000001DC:             ; write_data:
-000001DC: 00A00293    ;         li      t0, CTRL_WRITE_DATA_E0
-000001E0: 00E00313    ;         li      t1, CTRL_WRITE_DATA_E1
-000001E4: 0100006F    ;         j       lcd_write_byte
-000001E8:             ; 
-000001E8:             ; 
-000001E8:             ; write_command:
-000001E8: 00800293    ;         li      t0, CTRL_WRITE_CMD_E0
-000001EC: 00C00313    ;         li      t1, CTRL_WRITE_CMD_E1
-000001F0: 0040006F    ;         j       lcd_write_byte
-000001F4:             ; 
-000001F4:             ; 
-000001F4:             ; ;# ----------------------------------------------------
-000001F4:             ; ;# Private helpers
-000001F4:             ; ;# ----------------------------------------------------
-000001F4:             ; 
-000001F4:             ; lcd_write_byte:
-000001F4: FF010113    ;         addi    sp, sp, -16
-000001F8: 00A12023    ;         sw      a0, 0[sp]
-000001FC: 00512223    ;         sw      t0, 4[sp]
-00000200: 00612423    ;         sw      t1, 8[sp]
-00000204: 00112623    ;         sw      ra, 12[sp]
-00000208:             ; 
-00000208: 040000EF    ;         call    lcd_wait_idle
-0000020C:             ; 
-0000020C: 000103B7    ;         li      t2, LCD_BASE
-00000210: 10038393    ; 
-00000214: 00412283    ;         lw      t0, 4[sp]
-00000218: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
-0000021C:             ; 
-0000021C: 00012303    ;         lw      t1, 0[sp]
-00000220: 00638023    ;         sb      t1, LCD_DATA_PORT[t2]
-00000224:             ; 
-00000224: 00812283    ;         lw      t0, 8[sp]
-00000228: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
-0000022C:             ; 
-0000022C: 00A00513    ;         li      a0, LCD_PULSE_DELAY
-00000230: 068000EF    ;         call    lcd_delay
-00000234:             ; 
-00000234: 00412283    ;         lw      t0, 4[sp]
-00000238: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
-0000023C:             ; 
-0000023C: 00C12083    ;         lw      ra, 12[sp]
-00000240: 01010113    ;         addi    sp, sp, 16
-00000244: 00008067    ;         ret
-00000248:             ; 
-00000248:             ; 
-00000248:             ; lcd_wait_idle:
-00000248: FFC10113    ;         addi    sp, sp, -4
-0000024C: 00112023    ;         sw      ra, 0[sp]
-00000250:             ; 
-00000250: 000103B7    ;         li      t2, LCD_BASE
-00000254: 10038393    ; 
-00000258:             ; 
-00000258:             ; lcd_wait_loop:
-00000258: 00900293    ;         li      t0, CTRL_READ_E0
-0000025C: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
-00000260:             ; 
-00000260: 00D00293    ;         li      t0, CTRL_READ_E1
-00000264: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
-00000268:             ; 
-00000268: 00A00513    ;         li      a0, LCD_PULSE_DELAY
-0000026C: 02C000EF    ;         call    lcd_delay
-00000270:             ; 
-00000270: 00038303    ;         lb      t1, LCD_DATA_PORT[t2]
-00000274:             ; 
-00000274: 00900293    ;         li      t0, CTRL_READ_E0
-00000278: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
-0000027C:             ; 
-0000027C: 00A00513    ;         li      a0, LCD_PULSE_DELAY
-00000280: 018000EF    ;         call    lcd_delay
-00000284:             ; 
-00000284: 08037313    ;         andi    t1, t1, LCD_BUSY_MASK
-00000288: FC0318E3    ;         bnez    t1, lcd_wait_loop
-0000028C:             ; 
-0000028C: 00012083    ;         lw      ra, 0[sp]
-00000290: 00410113    ;         addi    sp, sp, 4
-00000294: 00008067    ;         ret
-00000298:             ; 
-00000298:             ; 
-00000298:             ; lcd_delay:
-00000298:             ; delay:
-00000298: FFF50513    ;         addi    a0, a0, -1
-0000029C: FE051EE3    ;         bnez    a0, lcd_delay
-000002A0: 00008067    ;         ret
-000002A4:             ; 
-000002A4:             ; INCLUDE read_clock_term.s
-000002A4:             ; ;#=====================================================
-000002A4:             ; ;# read_clock_term.s
-000002A4:             ; ;#
-000002A4:             ; ;# Purpose:
-000002A4:             ; ;#   ECALL_READ_CLOCK_TERM reads and clears the clock terminal sticky bit.
-000002A4:             ; ;#
-000002A4:             ; ;# Exported labels:
-000002A4:             ; ;#   read_clock_term
-000002A4:             ; ;#
-000002A4:             ; ;# Inputs/outputs:
-000002A4:             ; ;#   Input: none
-000002A4:             ; ;#   Output: a0 = 1 if the terminal bit was set, otherwise a0 = 0.
-000002A4:             ; ;#
-000002A4:             ; ;# Clobbers/preserved registers:
-000002A4:             ; ;#   Clobbers a0 and t0-t2. Preserves ra.
-000002A4:             ; ;#
-000002A4:             ; ;# Hardware timing notes:
-000002A4:             ; ;#   Writing CLOCK_TERM_CLEAR to CLOCK_CLEAR acknowledges the clock source.
-000002A4:             ; ;#=====================================================
-000002A4:             ; 
-000002A4:             ; 
-000002A4:             ; ;# ----------------------------------------------------
-000002A4:             ; ;# Exported routines
-000002A4:             ; ;# ----------------------------------------------------
-000002A4:             ; 
-000002A4:             ; read_clock_term:
-000002A4: 000103B7    ;         li      t2, CLOCK_BASE
-000002A8: 20038393    ; 
-000002AC: 800002B7    ;         li      t0, CLOCK_TERM
-000002B0: 00C3A303    ;         lw      t1, CLOCK_STATUS[t2]
-000002B4: 0062F2B3    ;         and     t0, t0, t1
-000002B8: 00029663    ;         bnez    t0, clock_reset
-000002BC:             ; 
-000002BC: 00000513    ;         li      a0, 0
-000002C0: 00008067    ;         ret
-000002C4:             ; 
-000002C4:             ; clock_reset:
-000002C4: 01000293    ;         li      t0, CLOCK_TERM_CLEAR
-000002C8: 0053A823    ;         sw      t0, CLOCK_CLEAR[t2]
-000002CC: 00100513    ;         li      a0, 1
-000002D0: 00008067    ;         ret
-000002D4:             ; 
-000002D4:             ; INCLUDE clear_display.s
-000002D4:             ; ;#=====================================================
-000002D4:             ; ;# clear_display.s
-000002D4:             ; ;#
-000002D4:             ; ;# Purpose:
-000002D4:             ; ;#   ECALL_CLEAR_DISPLAY entry point for the shared LCD command path.
-000002D4:             ; ;#
-000002D4:             ; ;# Exported labels:
-000002D4:             ; ;#   clear_display
-000002D4:             ; ;#
-000002D4:             ; ;# Inputs/outputs:
-000002D4:             ; ;#   none
-000002D4:             ; ;#
-000002D4:             ; ;# Clobbers/preserved registers:
-000002D4:             ; ;#   Clobbers a0 and t0-t2 through write_command. Preserves ra.
-000002D4:             ; ;#
-000002D4:             ; ;# Hardware timing notes:
-000002D4:             ; ;#   The clear command uses the same busy-flag wait and enable-pulse timing
-000002D4:             ; ;#   as character output in print_char.s.
-000002D4:             ; ;#=====================================================
-000002D4:             ; 
-000002D4:             ; 
-000002D4:             ; ;# ----------------------------------------------------
-000002D4:             ; ;# Exported routines
-000002D4:             ; ;# ----------------------------------------------------
-000002D4:             ; 
-000002D4:             ; clear_display:
-000002D4: FFC10113    ;         addi    sp, sp, -4
-000002D8: 00112023    ;         sw      ra, 0[sp]
-000002DC:             ; 
-000002DC: 00100513    ;         li      a0, LCD_CLEAR
-000002E0: F09FF0EF    ;         call    write_command
-000002E4:             ; 
-000002E4: 00012083    ;         lw      ra, 0[sp]
-000002E8: 00410113    ;         addi    sp, sp, 4
-000002EC: 00008067    ;         ret
-000002F0:             ; 
-000002F0:             ; INCLUDE read_button.s
-000002F0:             ; ;#=====================================================
-000002F0:             ; ;# read_button.s
-000002F0:             ; ;#
-000002F0:             ; ;# Purpose:
-000002F0:             ; ;#   ECALL_READ_BUTTONS returns the current discrete button state.
-000002F0:             ; ;#
-000002F0:             ; ;# Exported labels:
-000002F0:             ; ;#   read_button
-000002F0:             ; ;#
-000002F0:             ; ;# Inputs/outputs:
-000002F0:             ; ;#   Input: none
-000002F0:             ; ;#   Output: a0 = byte read from the button port.
-000002F0:             ; ;#
-000002F0:             ; ;# Clobbers/preserved registers:
-000002F0:             ; ;#   Clobbers a0 and t0. Preserves ra.
-000002F0:             ; ;#
-000002F0:             ; ;# Hardware timing notes:
-000002F0:             ; ;#   The byte load reads the memory-mapped button register directly.
-000002F0:             ; ;#=====================================================
-000002F0:             ; 
-000002F0:             ; 
-000002F0:             ; ;# ----------------------------------------------------
-000002F0:             ; ;# Exported routines
-000002F0:             ; ;# ----------------------------------------------------
-000002F0:             ; 
-000002F0:             ; read_button:
-000002F0: 000102B7    ;         li      t0, Port_area
-000002F4: 0012C503    ;         lbu     a0, Buttons[t0]
-000002F8: 00008067    ;         ret
-000002FC:             ; 
-000002FC:             ; INCLUDE timer_debounce.s
-000002FC:             ; ;#=====================================================
-000002FC:             ; ;# timer_debounce.s
-000002FC:             ; ;#
-000002FC:             ; ;# Purpose:
-000002FC:             ; ;#   Scan the 4x4 keypad from the timer interrupt, debounce raw key states,
-000002FC:             ; ;#   and expose stable press events through a small non-blocking queue.
-000002FC:             ; ;#
-000002FC:             ; ;# Exported labels:
-000002FC:             ; ;#   init_keyboard
-000002FC:             ; ;#   handle_timer_irq
-000002FC:             ; ;#   read_key
-000002FC:             ; ;#
-000002FC:             ; ;# Inputs/outputs:
-000002FC:             ; ;#   init_keyboard: no input or output.
-000002FC:             ; ;#   handle_timer_irq: called by mhandler.s on each timer interrupt.
-000002FC:             ; ;#   read_key: returns a0 = 0 if empty, otherwise one ASCII key character.
-000002FC:             ; ;#
-000002FC:             ; ;# Clobbers/preserved registers:
-000002FC:             ; ;#   handle_timer_irq relies on mhandler.s preserving t0, t1, and ra; it saves
-000002FC:             ; ;#   the additional t2-t6 temporaries used by scan/debounce. read_key clobbers
-000002FC:             ; ;#   a0, t0, and t1.
-000002FC:             ; ;#
-000002FC:             ; ;# Hardware timing notes:
-000002FC:             ; ;#   After PIO_CLEAR, the row transistor needs KEY_SCAN_SETTLE_CYCLES before
-000002FC:             ; ;#   another row is driven with PIO_SET. The scan loop keeps useful work in
-000002FC:             ; ;#   that gap and leaves one explicit nop as the final timing pad.
-000002FC:             ; ;#
-000002FC:             ; ;# Rationale:
-000002FC:             ; ;#   Queue insertion stays inline because new stable presses are rare. The hot
-000002FC:             ; ;#   no-change debounce path avoids a call and keeps load/use spacing explicit.
-000002FC:             ; ;#=====================================================
-000002FC:             ; 
-000002FC:             ; 
-000002FC:             ; ;# ----------------------------------------------------
-000002FC:             ; ;# Exported routines
-000002FC:             ; ;# ----------------------------------------------------
-000002FC:             ; 
-000002FC:             ; init_keyboard:
-000002FC: 000102B7    ;         li      t0, PIO
-00000300: 30028293    ; 
-00000304: FFFFF337    ;         li      t1, KEYPAD_ROW_DIRECTION
-00000308: 0FF30313    ; 
-0000030C: 0062A223    ;         sw      t1, PIO_DIRECTION[t0]
-00000310:             ; 
-00000310: 00001337    ;         li      t1, KEYPAD_ROW_MASK
-00000314: F0030313    ; 
-00000318: 0062A423    ;         sw      t1, PIO_CLEAR[t0]
-0000031C:             ; 
-0000031C: 00008067    ;         ret
-00000320:             ; 
-00000320:             ; 
-00000320:             ; handle_timer_irq:
-00000320: FE810113    ;         addi    sp, sp, -24
-00000324:             ; 
-00000324: 00112A23    ;         sw      ra, 20[sp]
-00000328: 00712823    ;         sw      t2, 16[sp]
-0000032C: 01C12623    ;         sw      t3, 12[sp]
-00000330: 01D12423    ;         sw      t4, 8[sp]
-00000334: 01E12223    ;         sw      t5, 4[sp]
-00000338: 01F12023    ;         sw      t6, 0[sp]
-0000033C:             ; 
-0000033C: 074000EF    ;         call    scan_keyboard
-00000340: 0CC000EF    ;         call    timer_debounce
-00000344:             ; 
-00000344: 01412083    ;         lw      ra, 20[sp]
-00000348: 00012F83    ;         lw      t6, 0[sp]
-0000034C: 00412F03    ;         lw      t5, 4[sp]
-00000350: 00812E83    ;         lw      t4, 8[sp]
-00000354: 00C12E03    ;         lw      t3, 12[sp]
-00000358: 01012383    ;         lw      t2, 16[sp]
-0000035C:             ; 
-0000035C: 01810113    ;         addi    sp, sp, 24
-00000360: 00008067    ;         ret
-00000364:             ; 
-00000364:             ; 
-00000364:             ; read_key:
-00000364: 00000297    ;         la      t0, queue_tail
-00000368: 20828293    ; 
-0000036C: 0002A303    ;         lw      t1, [t0]
-00000370:             ; 
-00000370: 00000297    ;         la      t0, queue_head
-00000374: 1F828293    ; 
-00000378: 0002A503    ;         lw      a0, [t0]
-0000037C:             ; 
-0000037C: 00000297    ;         la      t0, key_queue
-00000380: 1DC28293    ; 
-00000384: 02A30263    ;         beq     t1, a0, read_key_empty
-00000388:             ; 
-00000388: 006282B3    ;         add     t0, t0, t1
-0000038C: 0002C503    ;         lbu     a0, 0[t0]
-00000390:             ; 
+00000144: 000001D8    ;         defw ecall_0
+00000148: 000002A0    ;         defw clear_display
+0000014C: 00000328    ;         defw read_key
+00000150: 00000668    ;         defw net_send_byte
+00000154: 00000680    ;         defw net_recv_byte
+00000158: 000006CC    ;         defw net_status
+0000015C: 00000744    ;         defw net_clear_errors
+00000160: 00000374    ;         defw get_ticks
+00000164:             ;
+00000164:             ;
+00000164:             ; external_interrupt_handler:
+00000164: FEC10113    ;         addi    sp, sp, -20
+00000168: 00712823    ;         sw      t2, 16[sp]
+0000016C: 01C12623    ;         sw      t3, 12[sp]
+00000170: 01D12423    ;         sw      t4, 8[sp]
+00000174: 01E12223    ;         sw      t5, 4[sp]
+00000178: 01F12023    ;         sw      t6, 0[sp]
+0000017C:             ;
+0000017C: 000102B7    ;         li      t0, INTERRUPT_CONTROLLER_BASE
+00000180: 40028293    ;
+00000184: 0082A303    ;         lw      t1, INTERRUPT_REQUESTS[t0]
+00000188:             ;
+00000188: 01037293    ;         andi    t0, t1, TIMER_IRQ_MASK
+0000018C: 00028C63    ;         beqz    t0, external_interrupt_check_uart
+00000190:             ;
+00000190: 000102B7    ;         li      t0, CLOCK_BASE
+00000194: 20028293    ;
+00000198:             ;
+00000198: 01000313    ;         li      t1, CLOCK_TERM_CLEAR
+0000019C: 0062A823    ;         sw      t1, CLOCK_CLEAR[t0]
+000001A0:             ;
+000001A0: 140000EF    ;         call    handle_timer_irq
+000001A4:             ;
+000001A4:             ; external_interrupt_check_uart:
+000001A4: 000102B7    ;         li      t0, INTERRUPT_CONTROLLER_BASE
+000001A8: 40028293    ;
+000001AC: 0082A303    ;         lw      t1, INTERRUPT_REQUESTS[t0]
+000001B0: 00537293    ;         andi    t0, t1, USER_UART_IRQ_MASK
+000001B4: 00028463    ;         beqz    t0, external_interrupt_done
+000001B8:             ;
+000001B8: 408000EF    ;         call    network_handle_uart_irq
+000001BC:             ;
+000001BC:             ; external_interrupt_done:
+000001BC: 00012F83    ;         lw      t6, 0[sp]
+000001C0: 00412F03    ;         lw      t5, 4[sp]
+000001C4: 00812E83    ;         lw      t4, 8[sp]
+000001C8: 00C12E03    ;         lw      t3, 12[sp]
+000001CC: 01012383    ;         lw      t2, 16[sp]
+000001D0: 01410113    ;         addi    sp, sp, 20
+000001D4: F35FF06F    ;         j       trap_return_interrupt
+000001D8:             ;
+000001D8:             ; INCLUDE print_char.s
+000001D8:             ; ;#=====================================================
+000001D8:             ; ;# print_char.s
+000001D8:             ; ;#
+000001D8:             ; ;# Purpose:
+000001D8:             ; ;#   Shared HD44780 LCD backend plus ECALL_PRINT_CHAR entry point.
+000001D8:             ; ;#
+000001D8:             ; ;# Exported labels:
+000001D8:             ; ;#   ecall_0
+000001D8:             ; ;#   print_character
+000001D8:             ; ;#   write_data
+000001D8:             ; ;#   write_command
+000001D8:             ; ;#   delay
+000001D8:             ; ;#
+000001D8:             ; ;# Inputs/outputs:
+000001D8:             ; ;#   print_character/write_data: a0 = character byte, no output.
+000001D8:             ; ;#   write_command: a0 = command byte, no output.
+000001D8:             ; ;#
+000001D8:             ; ;# Clobbers/preserved registers:
+000001D8:             ; ;#   Clobbers a0 and t0-t2. Preserves ra across private helper calls.
+000001D8:             ; ;#
+000001D8:             ; ;# Hardware timing notes:
+000001D8:             ; ;#   The LCD busy flag is sampled with RS=0/RW=1. The enable line is held
+000001D8:             ; ;#   high for LCD_PULSE_DELAY iterations before data/status is trusted.
+000001D8:             ; ;#=====================================================
+000001D8:             ;
+000001D8:             ;
+000001D8:             ; ;# ----------------------------------------------------
+000001D8:             ; ;# Exported routines
+000001D8:             ; ;# ----------------------------------------------------
+000001D8:             ;
+000001D8:             ; ecall_0:
+000001D8:             ; print_character:
+000001D8:             ; write_data:
+000001D8: 00A00293    ;         li      t0, CTRL_WRITE_DATA_E0
+000001DC: 00E00313    ;         li      t1, CTRL_WRITE_DATA_E1
+000001E0: 0100006F    ;         j       lcd_write_byte
+000001E4:             ;
+000001E4:             ;
+000001E4:             ; write_command:
+000001E4: 00800293    ;         li      t0, CTRL_WRITE_CMD_E0
+000001E8: 00C00313    ;         li      t1, CTRL_WRITE_CMD_E1
+000001EC: 0040006F    ;         j       lcd_write_byte
+000001F0:             ;
+000001F0:             ;
+000001F0:             ; ;# ----------------------------------------------------
+000001F0:             ; ;# Private helpers
+000001F0:             ; ;# ----------------------------------------------------
+000001F0:             ;
+000001F0:             ; lcd_write_byte:
+000001F0: FF010113    ;         addi    sp, sp, -16
+000001F4: 00A12023    ;         sw      a0, 0[sp]
+000001F8: 00512223    ;         sw      t0, 4[sp]
+000001FC: 00612423    ;         sw      t1, 8[sp]
+00000200: 00112623    ;         sw      ra, 12[sp]
+00000204:             ;
+00000204: 040000EF    ;         call    lcd_wait_idle
+00000208:             ;
+00000208: 000103B7    ;         li      t2, LCD_BASE
+0000020C: 10038393    ;
+00000210: 00412283    ;         lw      t0, 4[sp]
+00000214: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+00000218:             ;
+00000218: 00012303    ;         lw      t1, 0[sp]
+0000021C: 00638023    ;         sb      t1, LCD_DATA_PORT[t2]
+00000220:             ;
+00000220: 00812283    ;         lw      t0, 8[sp]
+00000224: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+00000228:             ;
+00000228: 00A00513    ;         li      a0, LCD_PULSE_DELAY
+0000022C: 068000EF    ;         call    lcd_delay
+00000230:             ;
+00000230: 00412283    ;         lw      t0, 4[sp]
+00000234: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+00000238:             ;
+00000238: 00C12083    ;         lw      ra, 12[sp]
+0000023C: 01010113    ;         addi    sp, sp, 16
+00000240: 00008067    ;         ret
+00000244:             ;
+00000244:             ;
+00000244:             ; lcd_wait_idle:
+00000244: FFC10113    ;         addi    sp, sp, -4
+00000248: 00112023    ;         sw      ra, 0[sp]
+0000024C:             ;
+0000024C: 000103B7    ;         li      t2, LCD_BASE
+00000250: 10038393    ;
+00000254:             ;
+00000254:             ; lcd_wait_loop:
+00000254: 00900293    ;         li      t0, CTRL_READ_E0
+00000258: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+0000025C:             ;
+0000025C: 00D00293    ;         li      t0, CTRL_READ_E1
+00000260: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+00000264:             ;
+00000264: 00A00513    ;         li      a0, LCD_PULSE_DELAY
+00000268: 02C000EF    ;         call    lcd_delay
+0000026C:             ;
+0000026C: 00038303    ;         lb      t1, LCD_DATA_PORT[t2]
+00000270:             ;
+00000270: 00900293    ;         li      t0, CTRL_READ_E0
+00000274: 005380A3    ;         sb      t0, LCD_CTRL_PORT[t2]
+00000278:             ;
+00000278: 00A00513    ;         li      a0, LCD_PULSE_DELAY
+0000027C: 018000EF    ;         call    lcd_delay
+00000280:             ;
+00000280: 08037313    ;         andi    t1, t1, LCD_BUSY_MASK
+00000284: FC0318E3    ;         bnez    t1, lcd_wait_loop
+00000288:             ;
+00000288: 00012083    ;         lw      ra, 0[sp]
+0000028C: 00410113    ;         addi    sp, sp, 4
+00000290: 00008067    ;         ret
+00000294:             ;
+00000294:             ;
+00000294:             ; lcd_delay:
+00000294:             ; delay:
+00000294: FFF50513    ;         addi    a0, a0, -1
+00000298: FE051EE3    ;         bnez    a0, lcd_delay
+0000029C: 00008067    ;         ret
+000002A0:             ;
+000002A0:             ; INCLUDE clear_display.s
+000002A0:             ; ;#=====================================================
+000002A0:             ; ;# clear_display.s
+000002A0:             ; ;#
+000002A0:             ; ;# Purpose:
+000002A0:             ; ;#   ECALL_CLEAR_DISPLAY entry point for the shared LCD command path.
+000002A0:             ; ;#
+000002A0:             ; ;# Exported labels:
+000002A0:             ; ;#   clear_display
+000002A0:             ; ;#
+000002A0:             ; ;# Inputs/outputs:
+000002A0:             ; ;#   none
+000002A0:             ; ;#
+000002A0:             ; ;# Clobbers/preserved registers:
+000002A0:             ; ;#   Clobbers a0 and t0-t2 through write_command. Preserves ra.
+000002A0:             ; ;#
+000002A0:             ; ;# Hardware timing notes:
+000002A0:             ; ;#   The clear command uses the same busy-flag wait and enable-pulse timing
+000002A0:             ; ;#   as character output in print_char.s.
+000002A0:             ; ;#=====================================================
+000002A0:             ;
+000002A0:             ;
+000002A0:             ; ;# ----------------------------------------------------
+000002A0:             ; ;# Exported routines
+000002A0:             ; ;# ----------------------------------------------------
+000002A0:             ;
+000002A0:             ; clear_display:
+000002A0: FFC10113    ;         addi    sp, sp, -4
+000002A4: 00112023    ;         sw      ra, 0[sp]
+000002A8:             ;
+000002A8: 00100513    ;         li      a0, LCD_CLEAR
+000002AC: F39FF0EF    ;         call    write_command
+000002B0:             ;
+000002B0: 00012083    ;         lw      ra, 0[sp]
+000002B4: 00410113    ;         addi    sp, sp, 4
+000002B8: 00008067    ;         ret
+000002BC:             ;
+000002BC:             ; INCLUDE timer_debounce.s
+000002BC:             ; ;#=====================================================
+000002BC:             ; ;# timer_debounce.s
+000002BC:             ; ;#
+000002BC:             ; ;# Purpose:
+000002BC:             ; ;#   Scan the 4x4 keypad from the timer interrupt, debounce raw key states,
+000002BC:             ; ;#   and expose stable press events through a small non-blocking queue.
+000002BC:             ; ;#
+000002BC:             ; ;# Exported labels:
+000002BC:             ; ;#   init_keyboard
+000002BC:             ; ;#   handle_timer_irq
+000002BC:             ; ;#   read_key
+000002BC:             ; ;#   get_ticks
+000002BC:             ; ;#
+000002BC:             ; ;# Inputs/outputs:
+000002BC:             ; ;#   init_keyboard: no input or output.
+000002BC:             ; ;#   handle_timer_irq: called by mhandler.s on each timer interrupt.
+000002BC:             ; ;#   read_key: returns a0 = 0 if empty, otherwise one ASCII key character.
+000002BC:             ; ;#   get_ticks: returns a0 = number of 5 ms timer ticks since boot.
+000002BC:             ; ;#
+000002BC:             ; ;# Clobbers/preserved registers:
+000002BC:             ; ;#   handle_timer_irq relies on mhandler.s preserving t0, t1, and ra; it saves
+000002BC:             ; ;#   the additional t2-t6 temporaries used by scan/debounce. read_key clobbers
+000002BC:             ; ;#   a0, t0, and t1.
+000002BC:             ; ;#
+000002BC:             ; ;# Hardware timing notes:
+000002BC:             ; ;#   After PIO_CLEAR, the row transistor needs KEY_SCAN_SETTLE_CYCLES before
+000002BC:             ; ;#   another row is driven with PIO_SET. The scan loop keeps useful work in
+000002BC:             ; ;#   that gap and leaves one explicit nop as the final timing pad.
+000002BC:             ; ;#
+000002BC:             ; ;# Rationale:
+000002BC:             ; ;#   Queue insertion stays inline because new stable presses are rare. The hot
+000002BC:             ; ;#   no-change debounce path avoids a call and keeps load/use spacing explicit.
+000002BC:             ; ;#=====================================================
+000002BC:             ;
+000002BC:             ;
+000002BC:             ; ;# ----------------------------------------------------
+000002BC:             ; ;# Exported routines
+000002BC:             ; ;# ----------------------------------------------------
+000002BC:             ;
+000002BC:             ; init_keyboard:
+000002BC: 000102B7    ;         li      t0, PIO
+000002C0: 30028293    ;
+000002C4: FFFFF337    ;         li      t1, KEYPAD_ROW_DIRECTION
+000002C8: 0FF30313    ;
+000002CC: 0062A223    ;         sw      t1, PIO_DIRECTION[t0]
+000002D0:             ;
+000002D0: 00001337    ;         li      t1, KEYPAD_ROW_MASK
+000002D4: F0030313    ;
+000002D8: 0062A423    ;         sw      t1, PIO_CLEAR[t0]
+000002DC:             ;
+000002DC: 00008067    ;         ret
+000002E0:             ;
+000002E0:             ;
+000002E0:             ; handle_timer_irq:
+000002E0: FE810113    ;         addi    sp, sp, -24
+000002E4:             ;
+000002E4: 00112A23    ;         sw      ra, 20[sp]
+000002E8: 00712823    ;         sw      t2, 16[sp]
+000002EC: 01C12623    ;         sw      t3, 12[sp]
+000002F0: 01D12423    ;         sw      t4, 8[sp]
+000002F4: 01E12223    ;         sw      t5, 4[sp]
+000002F8: 01F12023    ;         sw      t6, 0[sp]
+000002FC:             ;
+000002FC: 088000EF    ;         call    increment_kernel_ticks
+00000300: 09C000EF    ;         call    scan_keyboard
+00000304: 0F4000EF    ;         call    timer_debounce
+00000308:             ;
+00000308: 01412083    ;         lw      ra, 20[sp]
+0000030C: 00012F83    ;         lw      t6, 0[sp]
+00000310: 00412F03    ;         lw      t5, 4[sp]
+00000314: 00812E83    ;         lw      t4, 8[sp]
+00000318: 00C12E03    ;         lw      t3, 12[sp]
+0000031C: 01012383    ;         lw      t2, 16[sp]
+00000320:             ;
+00000320: 01810113    ;         addi    sp, sp, 24
+00000324: 00008067    ;         ret
+00000328:             ;
+00000328:             ;
+00000328:             ; read_key:
+00000328: 00000297    ;         la      t0, queue_tail
+0000032C: 23028293    ;
+00000330: 0002A303    ;         lw      t1, [t0]
+00000334:             ;
+00000334: 00000297    ;         la      t0, queue_head
+00000338: 22028293    ;
+0000033C: 0002A503    ;         lw      a0, [t0]
+00000340:             ;
+00000340: 00000297    ;         la      t0, key_queue
+00000344: 20428293    ;
+00000348: 02A30263    ;         beq     t1, a0, read_key_empty
+0000034C:             ;
+0000034C: 006282B3    ;         add     t0, t0, t1
+00000350: 0002C503    ;         lbu     a0, 0[t0]
+00000354:             ;
+00000354: 00130313    ;         addi    t1, t1, 1
+00000358: 00F37313    ;         andi    t1, t1, QUEUE_MASK
+0000035C: 00000297    ;         la      t0, queue_tail
+00000360: 1FC28293    ;
+00000364: 0062A023    ;         sw      t1, [t0]
+00000368:             ;
+00000368: 00008067    ;         ret
+0000036C:             ;
+0000036C:             ; read_key_empty:
+0000036C: 00000513    ;         li      a0, 0
+00000370: 00008067    ;         ret
+00000374:             ;
+00000374:             ;
+00000374:             ; get_ticks:
+00000374: 00000297    ;         la      t0, kernel_ticks
+00000378: 1EC28293    ;
+0000037C: 0002A503    ;         lw      a0, [t0]
+00000380: 00008067    ;         ret
+00000384:             ;
+00000384:             ;
+00000384:             ; ;# ----------------------------------------------------
+00000384:             ; ;# Private helpers
+00000384:             ; ;# ----------------------------------------------------
+00000384:             ;
+00000384:             ; increment_kernel_ticks:
+00000384: 00000297    ;         la      t0, kernel_ticks
+00000388: 1DC28293    ;
+0000038C: 0002A303    ;         lw      t1, [t0]
 00000390: 00130313    ;         addi    t1, t1, 1
-00000394: 00F37313    ;         andi    t1, t1, QUEUE_MASK
-00000398: 00000297    ;         la      t0, queue_tail
-0000039C: 1D428293    ; 
-000003A0: 0062A023    ;         sw      t1, [t0]
-000003A4:             ; 
-000003A4: 00008067    ;         ret
-000003A8:             ; 
-000003A8:             ; read_key_empty:
-000003A8: 00000513    ;         li      a0, 0
-000003AC: 00008067    ;         ret
-000003B0:             ; 
-000003B0:             ; 
-000003B0:             ; ;# ----------------------------------------------------
-000003B0:             ; ;# Private helpers
-000003B0:             ; ;# ----------------------------------------------------
-000003B0:             ; 
-000003B0:             ; scan_keyboard:
-000003B0: 000102B7    ;         li      t0, PIO
-000003B4: 30028293    ; 
-000003B8: 00001337    ;         li      t1, KEYPAD_FIRST_ROW
-000003BC: 80030313    ; 
-000003C0: 00400393    ;         li      t2, KEYPAD_ROW_COUNT
-000003C4: 00000E13    ;         li      t3, 0
-000003C8:             ; 
-000003C8:             ; scan_row_loop:
-000003C8: 0062A623    ;         sw      t1, PIO_SET[t0]
-000003CC:             ; 
-000003CC: 00000013    ;         nop
-000003D0: 00000013    ;         nop
-000003D4:             ; 
-000003D4: 0002AE83    ;         lw      t4, PIO_DATA[t0]
-000003D8: 0062A423    ;         sw      t1, PIO_CLEAR[t0]
-000003DC:             ; 
-000003DC: 004E1E13    ;         slli    t3, t3, 4
-000003E0: 00135313    ;         srli    t1, t1, 1
-000003E4: FFF38393    ;         addi    t2, t2, -1
-000003E8:             ; 
-000003E8: 00CEDE93    ;         srli    t4, t4, KEYPAD_COLUMN_SHIFT
-000003EC: 00FEFE93    ;         andi    t4, t4, KEYPAD_COLUMN_MASK
-000003F0:             ; 
-000003F0: 01DE6E33    ;         or      t3, t3, t4
-000003F4:             ; 
-000003F4:             ;         ;# PIO_CLEAR must settle before the next loop's PIO_SET.
-000003F4: 00000013    ;         nop
-000003F8: FC0398E3    ;         bnez    t2, scan_row_loop
-000003FC:             ; 
-000003FC: 00001EB7    ;         li      t4, KEYPAD_ROW_MASK
-00000400: F00E8E93    ; 
-00000404: 01D2A423    ;         sw      t4, PIO_CLEAR[t0]
-00000408:             ; 
-00000408: 00008067    ;         ret
-0000040C:             ; 
-0000040C:             ; 
-0000040C:             ; timer_debounce:
-0000040C: 00000397    ;         la      t2, key_count
-00000410: 12838393    ; 
-00000414:             ; 
-00000414: 00000297    ;         la      t0, key_stable
-00000418: 13028293    ; 
-0000041C: 0002AE83    ;         lw      t4, [t0]
-00000420:             ; 
-00000420: 00100F13    ;         li      t5, 1
-00000424: 00000F97    ;         la      t6, key_count_end
-00000428: 120F8F93    ; 
-0000042C:             ; 
-0000042C:             ; debounce_loop:
-0000042C: 01EE72B3    ;         and     t0, t3, t5
-00000430: 0003C303    ;         lbu     t1, 0[t2]
-00000434: 04028263    ;         beqz    t0, debounce_released
-00000438:             ; 
-00000438:             ; 
-00000438:             ; ;# ----------------------------------------------------
-00000438:             ; ;# Raw key currently pressed
-00000438:             ; ;# ----------------------------------------------------
-00000438:             ; 
-00000438:             ; debounce_pressed:
-00000438: 00400293    ;         li      t0, DEBOUNCE_MAX
-0000043C: 0C537E63    ;         bgeu    t1, t0, debounce_next
-00000440:             ; 
-00000440: 00130313    ;         addi    t1, t1, 1
-00000444: 00638023    ;         sb      t1, 0[t2]
-00000448:             ; 
-00000448: 0C531863    ;         bne     t1, t0, debounce_next
-0000044C:             ; 
-0000044C: 01EEF2B3    ;         and     t0, t4, t5
-00000450: 00000317    ;         la      t1, key_count
-00000454: 0E430313    ; 
-00000458: 0C029063    ;         bnez    t0, debounce_next
-0000045C:             ; 
-0000045C: 01EEEEB3    ;         or      t4, t4, t5
-00000460:             ; 
-00000460: 406382B3    ;         sub     t0, t2, t1
-00000464: 00000317    ;         la      t1, keymap
-00000468: 0E430313    ; 
-0000046C: 006282B3    ;         add     t0, t0, t1
-00000470: 0002C303    ;         lbu     t1, 0[t0]
-00000474: 0200006F    ;         j       enqueue_char_inline
-00000478:             ; 
-00000478:             ; 
-00000478:             ; ;# ----------------------------------------------------
-00000478:             ; ;# Raw key currently released
-00000478:             ; ;# ----------------------------------------------------
-00000478:             ; 
-00000478:             ; debounce_released:
-00000478: 0A030063    ;         beqz    t1, debounce_next
-0000047C:             ; 
-0000047C: FFF30313    ;         addi    t1, t1, -1
-00000480: 00638023    ;         sb      t1, 0[t2]
-00000484:             ; 
-00000484: FFFF4293    ;         xori    t0, t5, -1
-00000488: 08031863    ;         bnez    t1, debounce_next
-0000048C:             ; 
-0000048C: 005EFEB3    ;         and     t4, t4, t0
-00000490: 0880006F    ;         j       debounce_next
-00000494:             ; 
-00000494:             ; 
-00000494:             ; enqueue_char_inline:
-00000494: FEC10113    ;         addi    sp, sp, -20
-00000498: 00712823    ;         sw      t2, 16[sp]
-0000049C: 01C12623    ;         sw      t3, 12[sp]
-000004A0: 01D12423    ;         sw      t4, 8[sp]
-000004A4: 01E12223    ;         sw      t5, 4[sp]
-000004A8: 01F12023    ;         sw      t6, 0[sp]
-000004AC:             ; 
-000004AC: 00030F93    ;         addi    t6, t1, 0               ; keep character while queue pointers load
-000004B0:             ; 
-000004B0: 00000297    ;         la      t0, queue_head
-000004B4: 0B828293    ; 
-000004B8: 0002A303    ;         lw      t1, [t0]
-000004BC:             ; 
-000004BC: 00000E17    ;         la      t3, queue_tail
-000004C0: 0B0E0E13    ; 
-000004C4: 00130393    ;         addi    t2, t1, 1
-000004C8:             ; 
-000004C8: 000E2E83    ;         lw      t4, [t3]
-000004CC: 00F3F393    ;         andi    t2, t2, QUEUE_MASK
-000004D0: 00000F17    ;         la      t5, key_queue
-000004D4: 088F0F13    ; 
-000004D8:             ; 
-000004D8: 01D38A63    ;         beq     t2, t4, enqueue_full
-000004DC:             ; 
-000004DC: 006F0F33    ;         add     t5, t5, t1
-000004E0: 01FF0023    ;         sb      t6, 0[t5]
-000004E4:             ; 
-000004E4: 0072A023    ;         sw      t2, [t0]
-000004E8: 0140006F    ;         j       enqueue_done
-000004EC:             ; 
-000004EC:             ; enqueue_full:
-000004EC: 00100F93    ;         li      t6, 1
-000004F0: 00000F17    ;         la      t5, queue_overflow
-000004F4: 080F0F13    ; 
-000004F8: 01FF2023    ;         sw      t6, [t5]
-000004FC:             ; 
-000004FC:             ; enqueue_done:
-000004FC: 00012F83    ;         lw      t6, 0[sp]
-00000500: 00412F03    ;         lw      t5, 4[sp]
-00000504: 00812E83    ;         lw      t4, 8[sp]
-00000508: 00C12E03    ;         lw      t3, 12[sp]
-0000050C: 01012383    ;         lw      t2, 16[sp]
-00000510: 01410113    ;         addi    sp, sp, 20
-00000514: 0040006F    ;         j       debounce_next
-00000518:             ; 
-00000518:             ; 
-00000518:             ; debounce_next:
-00000518: 00138393    ;         addi    t2, t2, 1
-0000051C: 001F1F13    ;         slli    t5, t5, 1
-00000520:             ; 
-00000520: F1F396E3    ;         bne     t2, t6, debounce_loop
-00000524:             ; 
-00000524: 00000297    ;         la      t0, key_stable
-00000528: 02028293    ; 
-0000052C: 01D2A023    ;         sw      t4, [t0]
-00000530:             ; 
-00000530: 00008067    ;         ret
-00000534:             ; 
-00000534:             ; 
-00000534:             ; ;# ----------------------------------------------------
-00000534:             ; ;# Data
-00000534:             ; ;# ----------------------------------------------------
-00000534:             ; 
-00000534:             ; key_count:
-00000534: 00 00 00 00 ;         defb 0,0,0,0
-00000538: 00 00 00 00 ;         defb 0,0,0,0
-0000053C: 00 00 00 00 ;         defb 0,0,0,0
-00000540: 00 00 00 00 ;         defb 0,0,0,0
-00000544:             ; 
-00000544:             ; key_count_end:
-00000544:             ; 
-00000544:             ; 
-00000544:             ; key_stable:
-00000544: 00000000    ;         defw 0
-00000548:             ; 
-00000548:             ; 
-00000548:             ; ;# Key order matches raw bit order from scan_keyboard.
-00000548:             ; keymap:
-00000548: 2A 37 34 31 ;         defb '*','7','4','1'
-0000054C: 30 38 35 32 ;         defb '0','8','5','2'
-00000550: 23 39 36 33 ;         defb '#','9','6','3'
-00000554: 43 3D 2D 2B ;         defb 'C','=','-','+'
-00000558:             ; 
-00000558:             ; 
-00000558:             ; key_queue:
-00000558: 00 00 00 00 ;         defb 0,0,0,0
-0000055C: 00 00 00 00 ;         defb 0,0,0,0
-00000560: 00 00 00 00 ;         defb 0,0,0,0
-00000564: 00 00 00 00 ;         defb 0,0,0,0
-00000568:             ; 
-00000568:             ; 
-00000568:             ; queue_head:
-00000568: 00000000    ;         defw 0
-0000056C:             ; 
-0000056C:             ; 
-0000056C:             ; queue_tail:
-0000056C: 00000000    ;         defw 0
-00000570:             ; 
-00000570:             ; 
-00000570:             ; queue_overflow:
-00000570: 00000000    ;         defw 0
-00000574:             ; 
-00000574:             ; INCLUDE network_uart.s
-00000574:             ; ;#=====================================================
-00000574:             ; ;# network_uart.s
-00000574:             ; ;#
-00000574:             ; ;# Purpose:
-00000574:             ; ;#   Kernel-owned byte stream for Arduino/network traffic over the Ex9
-00000574:             ; ;#   User_Peripheral.sv UART. User code sees network-style ECALLs rather than
-00000574:             ; ;#   raw UART registers.
-00000574:             ; ;#
-00000574:             ; ;# Exported labels:
-00000574:             ; ;#   init_network_uart
-00000574:             ; ;#   network_handle_uart_irq
-00000574:             ; ;#   net_send_byte
-00000574:             ; ;#   net_recv_byte
-00000574:             ; ;#   net_status
-00000574:             ; ;#   net_clear_errors
-00000574:             ; ;#
-00000574:             ; ;# Hardware wiring:
-00000574:             ; ;#   User_Peripheral.sv maps UART TX to port_out[24] and UART RX to port_in[23].
-00000574:             ; ;#   init.s routes those pins to the user peripheral through PIN_FUNCTION.
-00000574:             ; ;#
-00000574:             ; ;# Interrupt notes:
-00000574:             ; ;#   User IRQ bit 0 is RX-ready, bit 1 is TX-ready, and bit 2 is UART error.
-00000574:             ; ;#   TX-ready is deliberately not enabled because it is level-high while idle.
-00000574:             ; ;#=====================================================
-00000574:             ; 
-00000574:             ; 
-00000574:             ; ;# ----------------------------------------------------
-00000574:             ; ;# Initialisation
-00000574:             ; ;# ----------------------------------------------------
-00000574:             ; 
-00000574:             ; init_network_uart:
-00000574: 00000297    ;         la      t0, net_rx_head
-00000578: 21428293    ; 
-0000057C: 0002A023    ;         sw      zero, [t0]
-00000580: 00000297    ;         la      t0, net_rx_tail
-00000584: 20C28293    ; 
-00000588: 0002A023    ;         sw      zero, [t0]
-0000058C: 00000297    ;         la      t0, net_rx_overflow
-00000590: 20428293    ; 
-00000594: 0002A023    ;         sw      zero, [t0]
-00000598: 00000297    ;         la      t0, net_uart_error_latch
-0000059C: 1FC28293    ; 
-000005A0: 0002A023    ;         sw      zero, [t0]
-000005A4:             ; 
-000005A4: 000202B7    ;         li      t0, UART_BASE
-000005A8: 00010337    ;         li      t1, UART_CTRL_CLEAR_ONLY
-000005AC: 0062A623    ;         sw      t1, UART_CONTROL[t0]        ; clear stale UART errors before IRQs are exposed
-000005B0:             ; 
-000005B0:             ; init_network_uart_drain_rx:
-000005B0: 0082A303    ;         lw      t1, UART_STATUS[t0]
-000005B4: 00437313    ;         andi    t1, t1, UART_STATUS_RX_READY
-000005B8: 00030663    ;         beqz    t1, init_network_uart_enable_irqs
-000005BC: 0042A303    ;         lw      t1, UART_RXDATA[t0]         ; discard any byte captured during reset/setup
-000005C0: FF1FF06F    ;         j       init_network_uart_drain_rx
-000005C4:             ; 
-000005C4:             ; init_network_uart_enable_irqs:
-000005C4:             ;         ; TX-only debug bring-up: leave UART RX/error interrupt enables off.
-000005C4:             ;         ; TX is still usable because net_send_byte polls UART_STATUS_TX_READY.
-000005C4:             ;         ; Uncomment these two lines when Arduino RX interrupt testing starts.
-000005C4:             ;         ;li      t1, UART_CTRL_RUNTIME
-000005C4:             ;         ;sw      t1, UART_CONTROL[t0]        ; enable RX + error IRQs, leave TX-ready IRQ disab
-                      ; led
-000005C4:             ; 
-000005C4: 00008067    ;         ret
-000005C8:             ; 
-000005C8:             ; 
-000005C8:             ; ;# ----------------------------------------------------
-000005C8:             ; ;# Interrupt service
-000005C8:             ; ;# ----------------------------------------------------
-000005C8:             ; 
-000005C8:             ; network_handle_uart_irq:
-000005C8: FFC10113    ;         addi    sp, sp, -4
-000005CC: 00112023    ;         sw      ra, 0[sp]
-000005D0:             ; 
-000005D0: 000202B7    ;         li      t0, UART_BASE
-000005D4:             ; 
-000005D4:             ; network_irq_drain_rx:
-000005D4: 0082A383    ;         lw      t2, UART_STATUS[t0]
-000005D8: 0043FE13    ;         andi    t3, t2, UART_STATUS_RX_READY
-000005DC: 000E0863    ;         beqz    t3, network_irq_record_errors
-000005E0:             ; 
-000005E0: 0042AE03    ;         lw      t3, UART_RXDATA[t0]         ; reading RXDATA clears rx_ready
-000005E4: 03C000EF    ;         call    network_enqueue_rx_byte
-000005E8: FEDFF06F    ;         j       network_irq_drain_rx
-000005EC:             ; 
-000005EC:             ; network_irq_record_errors:
-000005EC: 0183FE13    ;         andi    t3, t2, UART_STATUS_ERROR_MASK
-000005F0: 020E0263    ;         beqz    t3, network_irq_done
-000005F4:             ; 
-000005F4: 00000E97    ;         la      t4, net_uart_error_latch
-000005F8: 1A0E8E93    ; 
-000005FC: 000EAF03    ;         lw      t5, [t4]
-00000600: 01CF6F33    ;         or      t5, t5, t3
-00000604: 01EEA023    ;         sw      t5, [t4]
-00000608:             ; 
-00000608: 00010E37    ;         li      t3, UART_CTRL_CLEAR_ERRORS
-0000060C: 500E0E13    ; 
-00000610: 01C2A623    ;         sw      t3, UART_CONTROL[t0]        ; preserve RX/error IRQ enables
-00000614:             ; 
-00000614:             ; network_irq_done:
-00000614: 00012083    ;         lw      ra, 0[sp]
-00000618: 00410113    ;         addi    sp, sp, 4
-0000061C: 00008067    ;         ret
-00000620:             ; 
-00000620:             ; 
-00000620:             ; network_enqueue_rx_byte:
-00000620: 00000E97    ;         la      t4, net_rx_head
-00000624: 168E8E93    ; 
-00000628: 000EAF03    ;         lw      t5, [t4]
-0000062C:             ; 
-0000062C: 001F0F93    ;         addi    t6, t5, 1
-00000630: 00FFFF93    ;         andi    t6, t6, NET_RX_QUEUE_MASK
-00000634:             ; 
-00000634: 00000317    ;         la      t1, net_rx_tail
-00000638: 15830313    ; 
-0000063C: 00032383    ;         lw      t2, [t1]
-00000640: 007F8E63    ;         beq     t6, t2, network_enqueue_full
-00000644:             ; 
-00000644: 00000317    ;         la      t1, net_rx_queue
-00000648: 13430313    ; 
-0000064C: 01E30333    ;         add     t1, t1, t5
-00000650: 01C30023    ;         sb      t3, 0[t1]
-00000654:             ; 
-00000654: 01FEA023    ;         sw      t6, [t4]
-00000658: 00008067    ;         ret
-0000065C:             ; 
-0000065C:             ; network_enqueue_full:
-0000065C: 00100F93    ;         li      t6, 1
-00000660: 00000317    ;         la      t1, net_rx_overflow
-00000664: 13030313    ; 
-00000668: 01F32023    ;         sw      t6, [t1]
-0000066C: 00008067    ;         ret
-00000670:             ; 
-00000670:             ; 
-00000670:             ; ;# ----------------------------------------------------
-00000670:             ; ;# ECALL services
-00000670:             ; ;# ----------------------------------------------------
-00000670:             ; 
-00000670:             ; net_send_byte:
-00000670: 000202B7    ;         li      t0, UART_BASE
-00000674:             ; 
-00000674:             ; net_send_wait_ready:
-00000674: 0082A303    ;         lw      t1, UART_STATUS[t0]
-00000678: 00137313    ;         andi    t1, t1, UART_STATUS_TX_READY
-0000067C: FE030CE3    ;         beqz    t1, net_send_wait_ready
-00000680:             ; 
-00000680: 00A2A023    ;         sw      a0, UART_TXDATA[t0]
-00000684: 00008067    ;         ret
-00000688:             ; 
-00000688:             ; 
-00000688:             ; net_recv_byte:
-00000688: 00000297    ;         la      t0, net_rx_tail
-0000068C: 10428293    ; 
-00000690: 0002A303    ;         lw      t1, [t0]
-00000694:             ; 
-00000694: 00000397    ;         la      t2, net_rx_head
-00000698: 0F438393    ; 
-0000069C: 0003AE03    ;         lw      t3, [t2]
-000006A0: 03C30463    ;         beq     t1, t3, net_recv_empty
-000006A4:             ; 
-000006A4: 00000E97    ;         la      t4, net_rx_queue
-000006A8: 0D4E8E93    ; 
-000006AC: 006E8EB3    ;         add     t4, t4, t1
-000006B0: 000EC503    ;         lbu     a0, 0[t4]
-000006B4:             ; 
-000006B4: 00130313    ;         addi    t1, t1, 1
-000006B8: 00F37313    ;         andi    t1, t1, NET_RX_QUEUE_MASK
-000006BC: 0062A023    ;         sw      t1, [t0]
-000006C0:             ; 
-000006C0: 00100593    ;         li      a1, 1
-000006C4: 00008067    ;         ret
-000006C8:             ; 
-000006C8:             ; net_recv_empty:
-000006C8: 00000513    ;         li      a0, 0
-000006CC: 00000593    ;         li      a1, 0
-000006D0: 00008067    ;         ret
-000006D4:             ; 
-000006D4:             ; 
-000006D4:             ; net_status:
-000006D4: 000202B7    ;         li      t0, UART_BASE
-000006D8: 0082A303    ;         lw      t1, UART_STATUS[t0]
-000006DC: 00000513    ;         li      a0, 0
-000006E0:             ; 
-000006E0: 00000397    ;         la      t2, net_rx_tail
-000006E4: 0AC38393    ; 
-000006E8: 0003AE03    ;         lw      t3, [t2]
-000006EC: 00000397    ;         la      t2, net_rx_head
-000006F0: 09C38393    ; 
-000006F4: 0003AE83    ;         lw      t4, [t2]
-000006F8: 01DE0463    ;         beq     t3, t4, net_status_no_rx
-000006FC: 00156513    ;         ori     a0, a0, NET_STATUS_RX_AVAILABLE
-00000700:             ; 
-00000700:             ; net_status_no_rx:
-00000700: 00137393    ;         andi    t2, t1, UART_STATUS_TX_READY
-00000704: 00038463    ;         beqz    t2, net_status_no_tx_ready
-00000708: 00256513    ;         ori     a0, a0, NET_STATUS_TX_READY
-0000070C:             ; 
-0000070C:             ; net_status_no_tx_ready:
-0000070C: 00000397    ;         la      t2, net_rx_overflow
-00000710: 08438393    ; 
-00000714: 0003AE03    ;         lw      t3, [t2]
-00000718: 000E0463    ;         beqz    t3, net_status_no_overflow
-0000071C: 00456513    ;         ori     a0, a0, NET_STATUS_RX_OVERFLOW
-00000720:             ; 
-00000720:             ; net_status_no_overflow:
-00000720: 00000397    ;         la      t2, net_uart_error_latch
-00000724: 07438393    ; 
-00000728: 0003AE03    ;         lw      t3, [t2]
-0000072C: 006E6E33    ;         or      t3, t3, t1
-00000730:             ; 
-00000730: 008E7E93    ;         andi    t4, t3, UART_STATUS_RX_OVERRUN
-00000734: 000E8463    ;         beqz    t4, net_status_no_uart_overrun
-00000738: 00856513    ;         ori     a0, a0, NET_STATUS_UART_OVERRUN
-0000073C:             ; 
-0000073C:             ; net_status_no_uart_overrun:
-0000073C: 010E7E93    ;         andi    t4, t3, UART_STATUS_TX_WR_BUSY
-00000740: 000E8463    ;         beqz    t4, net_status_done
-00000744: 01056513    ;         ori     a0, a0, NET_STATUS_UART_TX_BUSY
-00000748:             ; 
-00000748:             ; net_status_done:
-00000748: 00008067    ;         ret
-0000074C:             ; 
-0000074C:             ; 
-0000074C:             ; net_clear_errors:
-0000074C: 00000297    ;         la      t0, net_rx_overflow
-00000750: 04428293    ; 
-00000754: 0002A023    ;         sw      zero, [t0]
-00000758: 00000297    ;         la      t0, net_uart_error_latch
-0000075C: 03C28293    ; 
-00000760: 0002A023    ;         sw      zero, [t0]
-00000764:             ; 
-00000764: 000202B7    ;         li      t0, UART_BASE
-00000768: 00010337    ;         li      t1, UART_CTRL_CLEAR_ERRORS
-0000076C: 50030313    ; 
-00000770: 0062A623    ;         sw      t1, UART_CONTROL[t0]
-00000774:             ; 
-00000774: 00008067    ;         ret
-00000778:             ; 
-00000778:             ; 
-00000778:             ; ;# ----------------------------------------------------
-00000778:             ; ;# Data
-00000778:             ; ;# ----------------------------------------------------
-00000778:             ; 
-00000778:             ; net_rx_queue:
+00000394: 0062A023    ;         sw      t1, [t0]
+00000398: 00008067    ;         ret
+0000039C:             ;
+0000039C:             ; scan_keyboard:
+0000039C: 000102B7    ;         li      t0, PIO
+000003A0: 30028293    ;
+000003A4: 00001337    ;         li      t1, KEYPAD_FIRST_ROW
+000003A8: 80030313    ;
+000003AC: 00400393    ;         li      t2, KEYPAD_ROW_COUNT
+000003B0: 00000E13    ;         li      t3, 0
+000003B4:             ;
+000003B4:             ; scan_row_loop:
+000003B4: 0062A623    ;         sw      t1, PIO_SET[t0]
+000003B8:             ;
+000003B8: 00000013    ;         nop
+000003BC: 00000013    ;         nop
+000003C0:             ;
+000003C0: 0002AE83    ;         lw      t4, PIO_DATA[t0]
+000003C4: 0062A423    ;         sw      t1, PIO_CLEAR[t0]
+000003C8:             ;
+000003C8: 004E1E13    ;         slli    t3, t3, 4
+000003CC: 00135313    ;         srli    t1, t1, 1
+000003D0: FFF38393    ;         addi    t2, t2, -1
+000003D4:             ;
+000003D4: 00CEDE93    ;         srli    t4, t4, KEYPAD_COLUMN_SHIFT
+000003D8: 00FEFE93    ;         andi    t4, t4, KEYPAD_COLUMN_MASK
+000003DC:             ;
+000003DC: 01DE6E33    ;         or      t3, t3, t4
+000003E0:             ;
+000003E0:             ;         ;# PIO_CLEAR must settle before the next loop's PIO_SET.
+000003E0: 00000013    ;         nop
+000003E4: FC0398E3    ;         bnez    t2, scan_row_loop
+000003E8:             ;
+000003E8: 00001EB7    ;         li      t4, KEYPAD_ROW_MASK
+000003EC: F00E8E93    ;
+000003F0: 01D2A423    ;         sw      t4, PIO_CLEAR[t0]
+000003F4:             ;
+000003F4: 00008067    ;         ret
+000003F8:             ;
+000003F8:             ;
+000003F8:             ; timer_debounce:
+000003F8: 00000397    ;         la      t2, key_count
+000003FC: 12838393    ;
+00000400:             ;
+00000400: 00000297    ;         la      t0, key_stable
+00000404: 13028293    ;
+00000408: 0002AE83    ;         lw      t4, [t0]
+0000040C:             ;
+0000040C: 00100F13    ;         li      t5, 1
+00000410: 00000F97    ;         la      t6, key_count_end
+00000414: 120F8F93    ;
+00000418:             ;
+00000418:             ; debounce_loop:
+00000418: 01EE72B3    ;         and     t0, t3, t5
+0000041C: 0003C303    ;         lbu     t1, 0[t2]
+00000420: 04028263    ;         beqz    t0, debounce_released
+00000424:             ;
+00000424:             ;
+00000424:             ; ;# ----------------------------------------------------
+00000424:             ; ;# Raw key currently pressed
+00000424:             ; ;# ----------------------------------------------------
+00000424:             ;
+00000424:             ; debounce_pressed:
+00000424: 00400293    ;         li      t0, DEBOUNCE_MAX
+00000428: 0C537E63    ;         bgeu    t1, t0, debounce_next
+0000042C:             ;
+0000042C: 00130313    ;         addi    t1, t1, 1
+00000430: 00638023    ;         sb      t1, 0[t2]
+00000434:             ;
+00000434: 0C531863    ;         bne     t1, t0, debounce_next
+00000438:             ;
+00000438: 01EEF2B3    ;         and     t0, t4, t5
+0000043C: 00000317    ;         la      t1, key_count
+00000440: 0E430313    ;
+00000444: 0C029063    ;         bnez    t0, debounce_next
+00000448:             ;
+00000448: 01EEEEB3    ;         or      t4, t4, t5
+0000044C:             ;
+0000044C: 406382B3    ;         sub     t0, t2, t1
+00000450: 00000317    ;         la      t1, keymap
+00000454: 0E430313    ;
+00000458: 006282B3    ;         add     t0, t0, t1
+0000045C: 0002C303    ;         lbu     t1, 0[t0]
+00000460: 0200006F    ;         j       enqueue_char_inline
+00000464:             ;
+00000464:             ;
+00000464:             ; ;# ----------------------------------------------------
+00000464:             ; ;# Raw key currently released
+00000464:             ; ;# ----------------------------------------------------
+00000464:             ;
+00000464:             ; debounce_released:
+00000464: 0A030063    ;         beqz    t1, debounce_next
+00000468:             ;
+00000468: FFF30313    ;         addi    t1, t1, -1
+0000046C: 00638023    ;         sb      t1, 0[t2]
+00000470:             ;
+00000470: FFFF4293    ;         xori    t0, t5, -1
+00000474: 08031863    ;         bnez    t1, debounce_next
+00000478:             ;
+00000478: 005EFEB3    ;         and     t4, t4, t0
+0000047C: 0880006F    ;         j       debounce_next
+00000480:             ;
+00000480:             ;
+00000480:             ; enqueue_char_inline:
+00000480: FEC10113    ;         addi    sp, sp, -20
+00000484: 00712823    ;         sw      t2, 16[sp]
+00000488: 01C12623    ;         sw      t3, 12[sp]
+0000048C: 01D12423    ;         sw      t4, 8[sp]
+00000490: 01E12223    ;         sw      t5, 4[sp]
+00000494: 01F12023    ;         sw      t6, 0[sp]
+00000498:             ;
+00000498: 00030F93    ;         addi    t6, t1, 0               ; keep character while queue pointers load
+0000049C:             ;
+0000049C: 00000297    ;         la      t0, queue_head
+000004A0: 0B828293    ;
+000004A4: 0002A303    ;         lw      t1, [t0]
+000004A8:             ;
+000004A8: 00000E17    ;         la      t3, queue_tail
+000004AC: 0B0E0E13    ;
+000004B0: 00130393    ;         addi    t2, t1, 1
+000004B4:             ;
+000004B4: 000E2E83    ;         lw      t4, [t3]
+000004B8: 00F3F393    ;         andi    t2, t2, QUEUE_MASK
+000004BC: 00000F17    ;         la      t5, key_queue
+000004C0: 088F0F13    ;
+000004C4:             ;
+000004C4: 01D38A63    ;         beq     t2, t4, enqueue_full
+000004C8:             ;
+000004C8: 006F0F33    ;         add     t5, t5, t1
+000004CC: 01FF0023    ;         sb      t6, 0[t5]
+000004D0:             ;
+000004D0: 0072A023    ;         sw      t2, [t0]
+000004D4: 0140006F    ;         j       enqueue_done
+000004D8:             ;
+000004D8:             ; enqueue_full:
+000004D8: 00100F93    ;         li      t6, 1
+000004DC: 00000F17    ;         la      t5, queue_overflow
+000004E0: 080F0F13    ;
+000004E4: 01FF2023    ;         sw      t6, [t5]
+000004E8:             ;
+000004E8:             ; enqueue_done:
+000004E8: 00012F83    ;         lw      t6, 0[sp]
+000004EC: 00412F03    ;         lw      t5, 4[sp]
+000004F0: 00812E83    ;         lw      t4, 8[sp]
+000004F4: 00C12E03    ;         lw      t3, 12[sp]
+000004F8: 01012383    ;         lw      t2, 16[sp]
+000004FC: 01410113    ;         addi    sp, sp, 20
+00000500: 0040006F    ;         j       debounce_next
+00000504:             ;
+00000504:             ;
+00000504:             ; debounce_next:
+00000504: 00138393    ;         addi    t2, t2, 1
+00000508: 001F1F13    ;         slli    t5, t5, 1
+0000050C:             ;
+0000050C: F1F396E3    ;         bne     t2, t6, debounce_loop
+00000510:             ;
+00000510: 00000297    ;         la      t0, key_stable
+00000514: 02028293    ;
+00000518: 01D2A023    ;         sw      t4, [t0]
+0000051C:             ;
+0000051C: 00008067    ;         ret
+00000520:             ;
+00000520:             ;
+00000520:             ; ;# ----------------------------------------------------
+00000520:             ; ;# Data
+00000520:             ; ;# ----------------------------------------------------
+00000520:             ;
+00000520:             ; key_count:
+00000520: 00 00 00 00 ;         defb 0,0,0,0
+00000524: 00 00 00 00 ;         defb 0,0,0,0
+00000528: 00 00 00 00 ;         defb 0,0,0,0
+0000052C: 00 00 00 00 ;         defb 0,0,0,0
+00000530:             ;
+00000530:             ; key_count_end:
+00000530:             ;
+00000530:             ;
+00000530:             ; key_stable:
+00000530: 00000000    ;         defw 0
+00000534:             ;
+00000534:             ;
+00000534:             ; ;# Key order matches raw bit order from scan_keyboard.
+00000534:             ; keymap:
+00000534: 2A 37 34 31 ;         defb '*','7','4','1'
+00000538: 30 38 35 32 ;         defb '0','8','5','2'
+0000053C: 23 39 36 33 ;         defb '#','9','6','3'
+00000540: 43 3D 2D 2B ;         defb 'C','=','-','+'
+00000544:             ;
+00000544:             ;
+00000544:             ; key_queue:
+00000544: 00 00 00 00 ;         defb 0,0,0,0
+00000548: 00 00 00 00 ;         defb 0,0,0,0
+0000054C: 00 00 00 00 ;         defb 0,0,0,0
+00000550: 00 00 00 00 ;         defb 0,0,0,0
+00000554:             ;
+00000554:             ;
+00000554:             ; queue_head:
+00000554: 00000000    ;         defw 0
+00000558:             ;
+00000558:             ;
+00000558:             ; queue_tail:
+00000558: 00000000    ;         defw 0
+0000055C:             ;
+0000055C:             ;
+0000055C:             ; queue_overflow:
+0000055C: 00000000    ;         defw 0
+00000560:             ;
+00000560:             ;
+00000560:             ; kernel_ticks:
+00000560: 00000000    ;         defw 0
+00000564:             ;
+00000564:             ; INCLUDE network_uart.s
+00000564:             ; ;#=====================================================
+00000564:             ; ;# network_uart.s
+00000564:             ; ;#
+00000564:             ; ;# Purpose:
+00000564:             ; ;#   Kernel-owned byte stream for Arduino/network traffic over the Ex9
+00000564:             ; ;#   User_Peripheral.sv UART. User code sees network-style ECALLs rather than
+00000564:             ; ;#   raw UART registers.
+00000564:             ; ;#
+00000564:             ; ;# Exported labels:
+00000564:             ; ;#   init_network_uart
+00000564:             ; ;#   network_handle_uart_irq
+00000564:             ; ;#   net_send_byte
+00000564:             ; ;#   net_recv_byte
+00000564:             ; ;#   net_status
+00000564:             ; ;#   net_clear_errors
+00000564:             ; ;#
+00000564:             ; ;# Hardware wiring:
+00000564:             ; ;#   User_Peripheral.sv maps UART TX to port_out[24] and UART RX to port_in[23].
+00000564:             ; ;#   init.s routes those pins to the user peripheral through PIN_FUNCTION.
+00000564:             ; ;#
+00000564:             ; ;# Interrupt notes:
+00000564:             ; ;#   User IRQ bit 0 is RX-ready, bit 1 is TX-ready, and bit 2 is UART error.
+00000564:             ; ;#   TX-ready is deliberately not enabled because it is level-high while idle.
+00000564:             ; ;#=====================================================
+00000564:             ;
+00000564:             ;
+00000564:             ; ;# ----------------------------------------------------
+00000564:             ; ;# Initialisation
+00000564:             ; ;# ----------------------------------------------------
+00000564:             ;
+00000564:             ; init_network_uart:
+00000564: 00000297    ;         la      t0, net_rx_head
+00000568: 21C28293    ;
+0000056C: 0002A023    ;         sw      zero, [t0]
+00000570: 00000297    ;         la      t0, net_rx_tail
+00000574: 21428293    ;
+00000578: 0002A023    ;         sw      zero, [t0]
+0000057C: 00000297    ;         la      t0, net_rx_overflow
+00000580: 20C28293    ;
+00000584: 0002A023    ;         sw      zero, [t0]
+00000588: 00000297    ;         la      t0, net_uart_error_latch
+0000058C: 20428293    ;
+00000590: 0002A023    ;         sw      zero, [t0]
+00000594:             ;
+00000594: 000202B7    ;         li      t0, UART_BASE
+00000598: 00010337    ;         li      t1, UART_CTRL_CLEAR_ONLY
+0000059C: 0062A623    ;         sw      t1, UART_CONTROL[t0]        ; clear stale UART errors before IRQs are exposed
+000005A0:             ;
+000005A0:             ; init_network_uart_drain_rx:
+000005A0: 0082A303    ;         lw      t1, UART_STATUS[t0]
+000005A4: 00437313    ;         andi    t1, t1, UART_STATUS_RX_READY
+000005A8: 00030663    ;         beqz    t1, init_network_uart_enable_irqs
+000005AC: 0042A303    ;         lw      t1, UART_RXDATA[t0]         ; discard any byte captured during reset/setup
+000005B0: FF1FF06F    ;         j       init_network_uart_drain_rx
+000005B4:             ;
+000005B4:             ; init_network_uart_enable_irqs:
+000005B4: 50000313    ;         li      t1, UART_CTRL_RUNTIME
+000005B8: 0062A623    ;         sw      t1, UART_CONTROL[t0]        ; enable RX + error IRQs, leave TX-ready IRQ disabl
+                      ; ed
+000005BC:             ;
+000005BC: 00008067    ;         ret
+000005C0:             ;
+000005C0:             ;
+000005C0:             ; ;# ----------------------------------------------------
+000005C0:             ; ;# Interrupt service
+000005C0:             ; ;# ----------------------------------------------------
+000005C0:             ;
+000005C0:             ; network_handle_uart_irq:
+000005C0: FFC10113    ;         addi    sp, sp, -4
+000005C4: 00112023    ;         sw      ra, 0[sp]
+000005C8:             ;
+000005C8: 000202B7    ;         li      t0, UART_BASE
+000005CC:             ;
+000005CC:             ; network_irq_drain_rx:
+000005CC: 0082A383    ;         lw      t2, UART_STATUS[t0]
+000005D0: 0043FE13    ;         andi    t3, t2, UART_STATUS_RX_READY
+000005D4: 000E0863    ;         beqz    t3, network_irq_record_errors
+000005D8:             ;
+000005D8: 0042AE03    ;         lw      t3, UART_RXDATA[t0]         ; reading RXDATA clears rx_ready
+000005DC: 03C000EF    ;         call    network_enqueue_rx_byte
+000005E0: FEDFF06F    ;         j       network_irq_drain_rx
+000005E4:             ;
+000005E4:             ; network_irq_record_errors:
+000005E4: 0183FE13    ;         andi    t3, t2, UART_STATUS_ERROR_MASK
+000005E8: 020E0263    ;         beqz    t3, network_irq_done
+000005EC:             ;
+000005EC: 00000E97    ;         la      t4, net_uart_error_latch
+000005F0: 1A0E8E93    ;
+000005F4: 000EAF03    ;         lw      t5, [t4]
+000005F8: 01CF6F33    ;         or      t5, t5, t3
+000005FC: 01EEA023    ;         sw      t5, [t4]
+00000600:             ;
+00000600: 00010E37    ;         li      t3, UART_CTRL_CLEAR_ERRORS
+00000604: 500E0E13    ;
+00000608: 01C2A623    ;         sw      t3, UART_CONTROL[t0]        ; preserve RX/error IRQ enables
+0000060C:             ;
+0000060C:             ; network_irq_done:
+0000060C: 00012083    ;         lw      ra, 0[sp]
+00000610: 00410113    ;         addi    sp, sp, 4
+00000614: 00008067    ;         ret
+00000618:             ;
+00000618:             ;
+00000618:             ; network_enqueue_rx_byte:
+00000618: 00000E97    ;         la      t4, net_rx_head
+0000061C: 168E8E93    ;
+00000620: 000EAF03    ;         lw      t5, [t4]
+00000624:             ;
+00000624: 001F0F93    ;         addi    t6, t5, 1
+00000628: 00FFFF93    ;         andi    t6, t6, NET_RX_QUEUE_MASK
+0000062C:             ;
+0000062C: 00000317    ;         la      t1, net_rx_tail
+00000630: 15830313    ;
+00000634: 00032383    ;         lw      t2, [t1]
+00000638: 007F8E63    ;         beq     t6, t2, network_enqueue_full
+0000063C:             ;
+0000063C: 00000317    ;         la      t1, net_rx_queue
+00000640: 13430313    ;
+00000644: 01E30333    ;         add     t1, t1, t5
+00000648: 01C30023    ;         sb      t3, 0[t1]
+0000064C:             ;
+0000064C: 01FEA023    ;         sw      t6, [t4]
+00000650: 00008067    ;         ret
+00000654:             ;
+00000654:             ; network_enqueue_full:
+00000654: 00100F93    ;         li      t6, 1
+00000658: 00000317    ;         la      t1, net_rx_overflow
+0000065C: 13030313    ;
+00000660: 01F32023    ;         sw      t6, [t1]
+00000664: 00008067    ;         ret
+00000668:             ;
+00000668:             ;
+00000668:             ; ;# ----------------------------------------------------
+00000668:             ; ;# ECALL services
+00000668:             ; ;# ----------------------------------------------------
+00000668:             ;
+00000668:             ; net_send_byte:
+00000668: 000202B7    ;         li      t0, UART_BASE
+0000066C:             ;
+0000066C:             ; net_send_wait_ready:
+0000066C: 0082A303    ;         lw      t1, UART_STATUS[t0]
+00000670: 00137313    ;         andi    t1, t1, UART_STATUS_TX_READY
+00000674: FE030CE3    ;         beqz    t1, net_send_wait_ready
+00000678:             ;
+00000678: 00A2A023    ;         sw      a0, UART_TXDATA[t0]
+0000067C: 00008067    ;         ret
+00000680:             ;
+00000680:             ;
+00000680:             ; net_recv_byte:
+00000680: 00000297    ;         la      t0, net_rx_tail
+00000684: 10428293    ;
+00000688: 0002A303    ;         lw      t1, [t0]
+0000068C:             ;
+0000068C: 00000397    ;         la      t2, net_rx_head
+00000690: 0F438393    ;
+00000694: 0003AE03    ;         lw      t3, [t2]
+00000698: 03C30463    ;         beq     t1, t3, net_recv_empty
+0000069C:             ;
+0000069C: 00000E97    ;         la      t4, net_rx_queue
+000006A0: 0D4E8E93    ;
+000006A4: 006E8EB3    ;         add     t4, t4, t1
+000006A8: 000EC503    ;         lbu     a0, 0[t4]
+000006AC:             ;
+000006AC: 00130313    ;         addi    t1, t1, 1
+000006B0: 00F37313    ;         andi    t1, t1, NET_RX_QUEUE_MASK
+000006B4: 0062A023    ;         sw      t1, [t0]
+000006B8:             ;
+000006B8: 00100593    ;         li      a1, 1
+000006BC: 00008067    ;         ret
+000006C0:             ;
+000006C0:             ; net_recv_empty:
+000006C0: 00000513    ;         li      a0, 0
+000006C4: 00000593    ;         li      a1, 0
+000006C8: 00008067    ;         ret
+000006CC:             ;
+000006CC:             ;
+000006CC:             ; net_status:
+000006CC: 000202B7    ;         li      t0, UART_BASE
+000006D0: 0082A303    ;         lw      t1, UART_STATUS[t0]
+000006D4: 00000513    ;         li      a0, 0
+000006D8:             ;
+000006D8: 00000397    ;         la      t2, net_rx_tail
+000006DC: 0AC38393    ;
+000006E0: 0003AE03    ;         lw      t3, [t2]
+000006E4: 00000397    ;         la      t2, net_rx_head
+000006E8: 09C38393    ;
+000006EC: 0003AE83    ;         lw      t4, [t2]
+000006F0: 01DE0463    ;         beq     t3, t4, net_status_no_rx
+000006F4: 00156513    ;         ori     a0, a0, NET_STATUS_RX_AVAILABLE
+000006F8:             ;
+000006F8:             ; net_status_no_rx:
+000006F8: 00137393    ;         andi    t2, t1, UART_STATUS_TX_READY
+000006FC: 00038463    ;         beqz    t2, net_status_no_tx_ready
+00000700: 00256513    ;         ori     a0, a0, NET_STATUS_TX_READY
+00000704:             ;
+00000704:             ; net_status_no_tx_ready:
+00000704: 00000397    ;         la      t2, net_rx_overflow
+00000708: 08438393    ;
+0000070C: 0003AE03    ;         lw      t3, [t2]
+00000710: 000E0463    ;         beqz    t3, net_status_no_overflow
+00000714: 00456513    ;         ori     a0, a0, NET_STATUS_RX_OVERFLOW
+00000718:             ;
+00000718:             ; net_status_no_overflow:
+00000718: 00000397    ;         la      t2, net_uart_error_latch
+0000071C: 07438393    ;
+00000720: 0003AE03    ;         lw      t3, [t2]
+00000724: 006E6E33    ;         or      t3, t3, t1
+00000728:             ;
+00000728: 008E7E93    ;         andi    t4, t3, UART_STATUS_RX_OVERRUN
+0000072C: 000E8463    ;         beqz    t4, net_status_no_uart_overrun
+00000730: 00856513    ;         ori     a0, a0, NET_STATUS_UART_OVERRUN
+00000734:             ;
+00000734:             ; net_status_no_uart_overrun:
+00000734: 010E7E93    ;         andi    t4, t3, UART_STATUS_TX_WR_BUSY
+00000738: 000E8463    ;         beqz    t4, net_status_done
+0000073C: 01056513    ;         ori     a0, a0, NET_STATUS_UART_TX_BUSY
+00000740:             ;
+00000740:             ; net_status_done:
+00000740: 00008067    ;         ret
+00000744:             ;
+00000744:             ;
+00000744:             ; net_clear_errors:
+00000744: 00000297    ;         la      t0, net_rx_overflow
+00000748: 04428293    ;
+0000074C: 0002A023    ;         sw      zero, [t0]
+00000750: 00000297    ;         la      t0, net_uart_error_latch
+00000754: 03C28293    ;
+00000758: 0002A023    ;         sw      zero, [t0]
+0000075C:             ;
+0000075C: 000202B7    ;         li      t0, UART_BASE
+00000760: 00010337    ;         li      t1, UART_CTRL_CLEAR_ERRORS
+00000764: 50030313    ;
+00000768: 0062A623    ;         sw      t1, UART_CONTROL[t0]
+0000076C:             ;
+0000076C: 00008067    ;         ret
+00000770:             ;
+00000770:             ;
+00000770:             ; ;# ----------------------------------------------------
+00000770:             ; ;# Data
+00000770:             ; ;# ----------------------------------------------------
+00000770:             ;
+00000770:             ; net_rx_queue:
+00000770: 00 00 00 00 ;         defb 0,0,0,0
+00000774: 00 00 00 00 ;         defb 0,0,0,0
 00000778: 00 00 00 00 ;         defb 0,0,0,0
 0000077C: 00 00 00 00 ;         defb 0,0,0,0
-00000780: 00 00 00 00 ;         defb 0,0,0,0
-00000784: 00 00 00 00 ;         defb 0,0,0,0
-00000788:             ; 
-00000788:             ; net_rx_head:
+00000780:             ;
+00000780:             ; net_rx_head:
+00000780: 00000000    ;         defw 0
+00000784:             ;
+00000784:             ; net_rx_tail:
+00000784: 00000000    ;         defw 0
+00000788:             ;
+00000788:             ; net_rx_overflow:
 00000788: 00000000    ;         defw 0
-0000078C:             ; 
-0000078C:             ; net_rx_tail:
+0000078C:             ;
+0000078C:             ; net_uart_error_latch:
 0000078C: 00000000    ;         defw 0
-00000790:             ; 
-00000790:             ; net_rx_overflow:
-00000790: 00000000    ;         defw 0
-00000794:             ; 
-00000794:             ; net_uart_error_latch:
-00000794: 00000000    ;         defw 0
-00000798:             ; 
-00000798:             ; 
-00000798:             ; machine_stack_limit:
-00000798:             ;         defs MACHINE_STACK_BYTES
-0000098C:             ; machine_stack_base:
-0000098C:             ; 
-00040000:             ; ORG 0x0004_0000 
+00000790:             ;
+00000790:             ;
+00000790:             ; machine_stack_limit:
+00000790:             ;         defs MACHINE_STACK_BYTES
+00000984:             ; machine_stack_base:
+00000984:             ;
+00040000:             ; ORG 0x0004_0000
 00040000:             ; user_code
-00040000:             ; 
-00040000:             ; 
-00040000:             ; 
+00040000:             ;
+00040000:             ;
+00040000:             ;
+00040000:             ; ;# ----------------------------------------------------
+00040000:             ; ;# Game and packet constants
+00040000:             ; ;# ----------------------------------------------------
+00040000:             ;
+00040000:             ; MAX_LEVEL               EQU 3
+00040000:             ;
+00040000:             ; KEY_START               EQU 0x2A      ; '*'
+00040000:             ; KEY_CANCEL              EQU 0x43      ; 'C'
+00040000:             ; ASCII_ZERO              EQU 0x30
+00040000:             ; ASCII_ONE               EQU 0x31
+00040000:             ; ASCII_FIVE              EQU 0x35
+00040000:             ;
+00040000:             ; PACKET_SOF              EQU 0xA5
+00040000:             ; PACKET_XOR_KEY          EQU 0x5A
+00040000:             ;
+00040000:             ; PKT_START               EQU 0x10
+00040000:             ; PKT_RAND_REQ            EQU 0x11
+00040000:             ; PKT_KEY_PRESS           EQU 0x12
+00040000:             ; PKT_WIN                 EQU 0x13
+00040000:             ; PKT_FAIL                EQU 0x14
+00040000:             ;
+00040000:             ; PKT_STEP                EQU 0x20
+00040000:             ;
+00040000:             ; DELAY_SHORT             EQU 30        ; 150 ms at 5 ms/tick
+00040000:             ; DELAY_KEY               EQU 100       ; 500 ms at 5 ms/tick
+00040000:             ; DELAY_MESSAGE           EQU 160       ; 800 ms at 5 ms/tick
+00040000:             ;
+00040000:             ;
+00040000:             ; ;# ----------------------------------------------------
+00040000:             ; ;# Entry point
+00040000:             ; ;# ----------------------------------------------------
+00040000:             ;
 00040000: 00000117    ;         la      sp, stack_base
-00040004: 0B810113    ; 
-00040008:             ; 
-00040008: 00200893    ; li     a7, ECALL_CLEAR_DISPLAY
-0004000C: 00000073    ;         ecall
-00040010:             ; 
-00040010:             ; main_loop:
-00040010: 00400893    ;         li      a7, ECALL_READ_KEY
-00040014: 00000073    ;         ecall
-00040018:             ; 
-00040018: 02050263    ;         beqz    a0, check_network_rx
-0004001C: FFC10113    ;         addi    sp, sp, -4
-00040020: 00A12023    ;         sw      a0, 0[sp]
-00040024:             ; 
-00040024: 00000893    ;         li      a7, ECALL_PRINT_CHAR
-00040028: 00000073    ;         ecall 
-0004002C:             ; 
-0004002C: 00012503    ;         lw      a0, 0[sp]
-00040030: 00410113    ;         addi    sp, sp, 4
-00040034: 00500893    ;         li      a7, ECALL_NET_SEND_BYTE
-00040038: 00000073    ;         ecall
-0004003C:             ; 
-0004003C:             ; check_network_rx:
-0004003C: 00600893    ;         li      a7, ECALL_NET_RECV_BYTE
-00040040: 00000073    ;         ecall
-00040044: 00058663    ;         beqz    a1, no_network_byte
-00040048:             ; 
-00040048: 00000893    ;         li      a7, ECALL_PRINT_CHAR
-0004004C: 00000073    ;         ecall
-00040050:             ; 
-00040050:             ; no_network_byte
-00040050: FC1FF06F    ;         j main_loop
-00040054:             ; 
-00040054:             ; ;# ----------------------------------------------------
-00040054:             ; ;# Data
-00040054:             ; ;# ----------------------------------------------------
-00040054:             ; 
-00040054:             ; stack_limit:
-00040054:             ;         defs    USER_STACK_BYTES
-000400B8:             ; stack_base:
-000400B8:             ; 
+00040004: 6C810113    ;
+00040008: 0040006F    ;         j       game_idle
+0004000C:             ;
+0004000C:             ;
+0004000C:             ; ;# ----------------------------------------------------
+0004000C:             ; ;# Top-level game states
+0004000C:             ; ;# ----------------------------------------------------
+0004000C:             ;
+0004000C:             ; game_idle:
+0004000C: 51C000EF    ;         call    reset_packet_parser
+00040010: 00000517    ;         la      a0, msg_start
+00040014: 57050513    ;
+00040018: 24C000EF    ;         call    lcd_show_message
+0004001C:             ;
+0004001C:             ; game_idle_loop:
+0004001C: 00200893    ;         li      a7, ECALL_READ_KEY
+00040020: 00000073    ;         ecall
+00040024:             ;
+00040024: 02A00293    ;         li      t0, KEY_START
+00040028: 00550463    ;         beq     a0, t0, game_start
+0004002C: FF1FF06F    ;         j       game_idle_loop
+00040030:             ;
+00040030:             ;
+00040030:             ; game_start:
+00040030: 4F8000EF    ;         call    reset_packet_parser
+00040034: 4E4000EF    ;         call    drain_network_queue
+00040038:             ;
+00040038: 00000297    ;         la      t0, simon_level
+0004003C: 52C28293    ;
+00040040: 0002A023    ;         sw      zero, [t0]
+00040044: 00000297    ;         la      t0, simon_index
+00040048: 52428293    ;
+0004004C: 0002A023    ;         sw      zero, [t0]
+00040050: 00000297    ;         la      t0, simon_score
+00040054: 51C28293    ;
+00040058: 0002A023    ;         sw      zero, [t0]
+0004005C:             ;
+0004005C: 01000513    ;         li      a0, PKT_START
+00040060: 00000593    ;         li      a1, 0
+00040064: 2F8000EF    ;         call    send_packet
+00040068:             ;
+00040068: 0040006F    ;         j       round_add_step
+0004006C:             ;
+0004006C:             ;
+0004006C:             ; round_add_step:
+0004006C: 00000297    ;         la      t0, simon_level
+00040070: 4F828293    ;
+00040074: 0002A303    ;         lw      t1, [t0]
+00040078: 00130513    ;         addi    a0, t1, 1
+0004007C: 410000EF    ;         call    request_next_step
+00040080:             ;
+00040080: 00000297    ;         la      t0, simon_level
+00040084: 4E428293    ;
+00040088: 0002A303    ;         lw      t1, [t0]
+0004008C: 00000397    ;         la      t2, simon_sequence
+00040090: 4EC38393    ;
+00040094: 006383B3    ;         add     t2, t2, t1
+00040098: 00A38023    ;         sb      a0, 0[t2]
+0004009C:             ;
+0004009C: 00130313    ;         addi    t1, t1, 1
+000400A0: 0062A023    ;         sw      t1, [t0]
+000400A4:             ;
+000400A4: 0040006F    ;         j       round_show_sequence
+000400A8:             ;
+000400A8:             ;
+000400A8:             ; round_show_sequence:
+000400A8: 00000517    ;         la      a0, msg_watch
+000400AC: 4E750513    ;
+000400B0: 1B4000EF    ;         call    lcd_show_message
+000400B4: 0A000513    ;         li      a0, DELAY_MESSAGE
+000400B8: 270000EF    ;         call    delay_ticks
+000400BC:             ;
+000400BC: 00000297    ;         la      t0, simon_index
+000400C0: 4AC28293    ;
+000400C4: 0002A023    ;         sw      zero, [t0]
+000400C8:             ;
+000400C8:             ; round_show_loop:
+000400C8: 00000297    ;         la      t0, simon_index
+000400CC: 4A028293    ;
+000400D0: 0002A303    ;         lw      t1, [t0]
+000400D4: 00000397    ;         la      t2, simon_level
+000400D8: 49038393    ;
+000400DC: 0003AE03    ;         lw      t3, [t2]
+000400E0: 05C37463    ;         bgeu    t1, t3, round_read_input
+000400E4:             ;
+000400E4: 00000397    ;         la      t2, simon_sequence
+000400E8: 49438393    ;
+000400EC: 006383B3    ;         add     t2, t2, t1
+000400F0: 0003C503    ;         lbu     a0, 0[t2]
+000400F4: 198000EF    ;         call    lcd_show_key
+000400F8:             ;
+000400F8: 06400513    ;         li      a0, DELAY_KEY
+000400FC: 22C000EF    ;         call    delay_ticks
+00040100: 00100893    ;         li      a7, ECALL_CLEAR_DISPLAY
+00040104: 00000073    ;         ecall
+00040108: 01E00513    ;         li      a0, DELAY_SHORT
+0004010C: 21C000EF    ;         call    delay_ticks
+00040110:             ;
+00040110: 00000297    ;         la      t0, simon_index
+00040114: 45828293    ;
+00040118: 0002A303    ;         lw      t1, [t0]
+0004011C: 00130313    ;         addi    t1, t1, 1
+00040120: 0062A023    ;         sw      t1, [t0]
+00040124: FA5FF06F    ;         j       round_show_loop
+00040128:             ;
+00040128:             ;
+00040128:             ; round_read_input:
+00040128: 00000517    ;         la      a0, msg_turn
+0004012C: 47250513    ;
+00040130: 134000EF    ;         call    lcd_show_message
+00040134:             ;
+00040134: 00000297    ;         la      t0, simon_index
+00040138: 43428293    ;
+0004013C: 0002A023    ;         sw      zero, [t0]
+00040140:             ;
+00040140:             ; round_input_loop:
+00040140: 00200893    ;         li      a7, ECALL_READ_KEY
+00040144: 00000073    ;         ecall
+00040148: FE050CE3    ;         beqz    a0, round_input_loop
+0004014C:             ;
+0004014C: 04300293    ;         li      t0, KEY_CANCEL
+00040150: EA550EE3    ;         beq     a0, t0, game_idle
+00040154: 02A00293    ;         li      t0, KEY_START
+00040158: EC550CE3    ;         beq     a0, t0, game_start
+0004015C:             ;
+0004015C: 00000297    ;         la      t0, last_key
+00040160: 42228293    ;
+00040164: 00A28023    ;         sb      a0, 0[t0]
+00040168: 364000EF    ;         call    report_key_press
+0004016C:             ;
+0004016C: 00000297    ;         la      t0, last_key
+00040170: 41228293    ;
+00040174: 0002C303    ;         lbu     t1, 0[t0]
+00040178:             ;
+00040178: 00000297    ;         la      t0, simon_index
+0004017C: 3F028293    ;
+00040180: 0002A383    ;         lw      t2, [t0]
+00040184: 00000E17    ;         la      t3, simon_sequence
+00040188: 3F4E0E13    ;
+0004018C: 007E0E33    ;         add     t3, t3, t2
+00040190: 000E4E83    ;         lbu     t4, 0[t3]
+00040194: 09D31063    ;         bne     t1, t4, game_fail
+00040198:             ;
+00040198: 00138393    ;         addi    t2, t2, 1
+0004019C: 0072A023    ;         sw      t2, [t0]
+000401A0:             ;
+000401A0: 00000E17    ;         la      t3, simon_level
+000401A4: 3C4E0E13    ;
+000401A8: 000E2E83    ;         lw      t4, [t3]
+000401AC: 01D3F463    ;         bgeu    t2, t4, round_success
+000401B0: F91FF06F    ;         j       round_input_loop
+000401B4:             ;
+000401B4:             ;
+000401B4:             ; round_success:
+000401B4: 00000297    ;         la      t0, simon_level
+000401B8: 3B028293    ;
+000401BC: 0002A583    ;         lw      a1, [t0]
+000401C0: 00000517    ;         la      a0, msg_ok_level
+000401C4: 3E450513    ;
+000401C8: 0F4000EF    ;         call    lcd_show_score
+000401CC:             ;
+000401CC: 0A000513    ;         li      a0, DELAY_MESSAGE
+000401D0: 158000EF    ;         call    delay_ticks
+000401D4:             ;
+000401D4: 00000297    ;         la      t0, simon_level
+000401D8: 39028293    ;
+000401DC: 0002A303    ;         lw      t1, [t0]
+000401E0: 00300393    ;         li      t2, MAX_LEVEL
+000401E4: 00737463    ;         bgeu    t1, t2, game_win
+000401E8: E85FF06F    ;         j       round_add_step
+000401EC:             ;
+000401EC:             ;
+000401EC:             ; game_win:
+000401EC: 01300513    ;         li      a0, PKT_WIN
+000401F0: 00300593    ;         li      a1, MAX_LEVEL
+000401F4: 2FC000EF    ;         call    report_result
+000401F8:             ;
+000401F8: 00000517    ;         la      a0, msg_win_score
+000401FC: 3B650513    ;
+00040200: 00300593    ;         li      a1, MAX_LEVEL
+00040204: 0B8000EF    ;         call    lcd_show_score
+00040208:             ;
+00040208: 0A000513    ;         li      a0, DELAY_MESSAGE
+0004020C: 11C000EF    ;         call    delay_ticks
+00040210: DFDFF06F    ;         j       game_idle
+00040214:             ;
+00040214:             ;
+00040214:             ; game_fail:
+00040214: 00000297    ;         la      t0, simon_level
+00040218: 35028293    ;
+0004021C: 0002A303    ;         lw      t1, [t0]
+00040220: 00030463    ;         beqz    t1, game_fail_score_ready
+00040224: FFF30313    ;         addi    t1, t1, -1
+00040228:             ;
+00040228:             ; game_fail_score_ready:
+00040228: 00000297    ;         la      t0, simon_score
+0004022C: 34428293    ;
+00040230: 0062A023    ;         sw      t1, [t0]
+00040234:             ;
+00040234: 01400513    ;         li      a0, PKT_FAIL
+00040238: 00030593    ;         addi    a1, t1, 0
+0004023C: 2B4000EF    ;         call    report_result
+00040240:             ;
+00040240: 00000517    ;         la      a0, msg_fail_score
+00040244: 37950513    ;
+00040248: 00000297    ;         la      t0, simon_score
+0004024C: 32428293    ;
+00040250: 0002A583    ;         lw      a1, [t0]
+00040254: 068000EF    ;         call    lcd_show_score
+00040258:             ;
+00040258: 0A000513    ;         li      a0, DELAY_MESSAGE
+0004025C: 0CC000EF    ;         call    delay_ticks
+00040260: DADFF06F    ;         j       game_idle
+00040264:             ;
+00040264:             ;
+00040264:             ; ;# ----------------------------------------------------
+00040264:             ; ;# LCD helpers
+00040264:             ; ;# ----------------------------------------------------
+00040264:             ;
+00040264:             ; lcd_show_message:
+00040264: FF810113    ;         addi    sp, sp, -8
+00040268: 00A12023    ;         sw      a0, 0[sp]
+0004026C: 00112223    ;         sw      ra, 4[sp]
+00040270:             ;
+00040270: 00100893    ;         li      a7, ECALL_CLEAR_DISPLAY
+00040274: 00000073    ;         ecall
+00040278:             ;
+00040278: 00012503    ;         lw      a0, 0[sp]
+0004027C: 06C000EF    ;         call    lcd_print_z
+00040280:             ;
+00040280: 00412083    ;         lw      ra, 4[sp]
+00040284: 00810113    ;         addi    sp, sp, 8
+00040288: 00008067    ;         ret
+0004028C:             ;
+0004028C:             ;
+0004028C:             ; lcd_show_key:
+0004028C: FF810113    ;         addi    sp, sp, -8
+00040290: 00A12023    ;         sw      a0, 0[sp]
+00040294: 00112223    ;         sw      ra, 4[sp]
+00040298:             ;
+00040298: 00000517    ;         la      a0, msg_key
+0004029C: 2FD50513    ;
+000402A0: FC5FF0EF    ;         call    lcd_show_message
+000402A4:             ;
+000402A4: 00012503    ;         lw      a0, 0[sp]
+000402A8: 00000893    ;         li      a7, ECALL_PRINT_CHAR
+000402AC: 00000073    ;         ecall
+000402B0:             ;
+000402B0: 00412083    ;         lw      ra, 4[sp]
+000402B4: 00810113    ;         addi    sp, sp, 8
+000402B8: 00008067    ;         ret
+000402BC:             ;
+000402BC:             ;
+000402BC:             ; lcd_show_score:
+000402BC: FF410113    ;         addi    sp, sp, -12
+000402C0: 00A12023    ;         sw      a0, 0[sp]
+000402C4: 00B12223    ;         sw      a1, 4[sp]
+000402C8: 00112423    ;         sw      ra, 8[sp]
+000402CC:             ;
+000402CC: 00012503    ;         lw      a0, 0[sp]
+000402D0: F95FF0EF    ;         call    lcd_show_message
+000402D4:             ;
+000402D4: 00412503    ;         lw      a0, 4[sp]
+000402D8: 040000EF    ;         call    lcd_print_digit
+000402DC:             ;
+000402DC: 00812083    ;         lw      ra, 8[sp]
+000402E0: 00C10113    ;         addi    sp, sp, 12
+000402E4: 00008067    ;         ret
+000402E8:             ;
+000402E8:             ;
+000402E8:             ; lcd_print_z:
+000402E8: FFC10113    ;         addi    sp, sp, -4
+000402EC: 00112023    ;         sw      ra, 0[sp]
+000402F0: 00050293    ;         addi    t0, a0, 0
+000402F4:             ;
+000402F4:             ; lcd_print_z_loop:
+000402F4: 0002C503    ;         lbu     a0, 0[t0]
+000402F8: 00050A63    ;         beqz    a0, lcd_print_z_done
+000402FC:             ;
+000402FC: 00000893    ;         li      a7, ECALL_PRINT_CHAR
+00040300: 00000073    ;         ecall
+00040304:             ;
+00040304: 00128293    ;         addi    t0, t0, 1
+00040308: FEDFF06F    ;         j       lcd_print_z_loop
+0004030C:             ;
+0004030C:             ; lcd_print_z_done:
+0004030C: 00012083    ;         lw      ra, 0[sp]
+00040310: 00410113    ;         addi    sp, sp, 4
+00040314: 00008067    ;         ret
+00040318:             ;
+00040318:             ;
+00040318:             ; lcd_print_digit:
+00040318: 03050513    ;         addi    a0, a0, ASCII_ZERO
+0004031C: 00000893    ;         li      a7, ECALL_PRINT_CHAR
+00040320: 00000073    ;         ecall
+00040324: 00008067    ;         ret
+00040328:             ;
+00040328:             ;
+00040328:             ; delay_ticks:
+00040328: FF810113    ;         addi    sp, sp, -8
+0004032C: 00A12023    ;         sw      a0, 0[sp]
+00040330: 00112223    ;         sw      ra, 4[sp]
+00040334:             ;
+00040334: 00700893    ;         li      a7, ECALL_GET_TICKS
+00040338: 00000073    ;         ecall
+0004033C:             ;
+0004033C: 00012283    ;         lw      t0, 0[sp]
+00040340: 00A282B3    ;         add     t0, t0, a0
+00040344:             ;
+00040344:             ; delay_ticks_loop:
+00040344: 00700893    ;         li      a7, ECALL_GET_TICKS
+00040348: 00000073    ;         ecall
+0004034C: FE556CE3    ;         bltu    a0, t0, delay_ticks_loop
+00040350:             ;
+00040350: 00412083    ;         lw      ra, 4[sp]
+00040354: 00810113    ;         addi    sp, sp, 8
+00040358: 00008067    ;         ret
+0004035C:             ;
+0004035C:             ;
+0004035C:             ; ;# ----------------------------------------------------
+0004035C:             ; ;# UART packet helpers
+0004035C:             ; ;# ----------------------------------------------------
+0004035C:             ;
+0004035C:             ; send_packet:
+0004035C: FF410113    ;         addi    sp, sp, -12
+00040360: 00A12023    ;         sw      a0, 0[sp]
+00040364: 00B12223    ;         sw      a1, 4[sp]
+00040368: 00112423    ;         sw      ra, 8[sp]
+0004036C:             ;
+0004036C: 0A500513    ;         li      a0, PACKET_SOF
+00040370: 00300893    ;         li      a7, ECALL_NET_SEND_BYTE
+00040374: 00000073    ;         ecall
+00040378:             ;
+00040378: 00012503    ;         lw      a0, 0[sp]
+0004037C: 00300893    ;         li      a7, ECALL_NET_SEND_BYTE
+00040380: 00000073    ;         ecall
+00040384:             ;
+00040384: 00412503    ;         lw      a0, 4[sp]
+00040388: 00300893    ;         li      a7, ECALL_NET_SEND_BYTE
+0004038C: 00000073    ;         ecall
+00040390:             ;
+00040390: 00012283    ;         lw      t0, 0[sp]
+00040394: 00412303    ;         lw      t1, 4[sp]
+00040398: 0062C533    ;         xor     a0, t0, t1
+0004039C: 05A54513    ;         xori    a0, a0, PACKET_XOR_KEY
+000403A0: 00300893    ;         li      a7, ECALL_NET_SEND_BYTE
+000403A4: 00000073    ;         ecall
+000403A8:             ;
+000403A8: 00812083    ;         lw      ra, 8[sp]
+000403AC: 00C10113    ;         addi    sp, sp, 12
+000403B0: 00008067    ;         ret
+000403B4:             ;
+000403B4:             ;
+000403B4:             ; recv_packet_poll:
+000403B4: 00400893    ;         li      a7, ECALL_NET_RECV_BYTE
+000403B8: 00000073    ;         ecall
+000403BC: 00059663    ;         bnez    a1, recv_packet_have_byte
+000403C0:             ;
+000403C0: 00000513    ;         li      a0, 0
+000403C4: 00008067    ;         ret
+000403C8:             ;
+000403C8:             ; recv_packet_have_byte:
+000403C8: 00050293    ;         addi    t0, a0, 0
+000403CC: 00000317    ;         la      t1, packet_rx_state
+000403D0: 1A430313    ;
+000403D4: 00032383    ;         lw      t2, [t1]
+000403D8:             ;
+000403D8: 00038C63    ;         beqz    t2, recv_packet_wait_sof
+000403DC:             ;
+000403DC: 00100E13    ;         li      t3, 1
+000403E0: 03C38263    ;         beq     t2, t3, recv_packet_type
+000403E4:             ;
+000403E4: 00200E13    ;         li      t3, 2
+000403E8: 03C38A63    ;         beq     t2, t3, recv_packet_payload
+000403EC:             ;
+000403EC: 0480006F    ;         j       recv_packet_checksum
+000403F0:             ;
+000403F0:             ; recv_packet_wait_sof:
+000403F0: 0A500E13    ;         li      t3, PACKET_SOF
+000403F4: 09C29863    ;         bne     t0, t3, recv_packet_not_ready
+000403F8:             ;
+000403F8: 00100393    ;         li      t2, 1
+000403FC: 00732023    ;         sw      t2, [t1]
+00040400: 0840006F    ;         j       recv_packet_not_ready
+00040404:             ;
+00040404:             ; recv_packet_type:
+00040404: 00000E17    ;         la      t3, packet_rx_type
+00040408: 178E0E13    ;
+0004040C: 005E0023    ;         sb      t0, 0[t3]
+00040410: 00200393    ;         li      t2, 2
+00040414: 00732023    ;         sw      t2, [t1]
+00040418: 06C0006F    ;         j       recv_packet_not_ready
+0004041C:             ;
+0004041C:             ; recv_packet_payload:
+0004041C: 00000E17    ;         la      t3, packet_rx_payload
+00040420: 161E0E13    ;
+00040424: 005E0023    ;         sb      t0, 0[t3]
+00040428: 00300393    ;         li      t2, 3
+0004042C: 00732023    ;         sw      t2, [t1]
+00040430: 0540006F    ;         j       recv_packet_not_ready
+00040434:             ;
+00040434:             ; recv_packet_checksum:
+00040434: 00000E17    ;         la      t3, packet_rx_type
+00040438: 148E0E13    ;
+0004043C: 000E4E83    ;         lbu     t4, 0[t3]
+00040440: 00000E17    ;         la      t3, packet_rx_payload
+00040444: 13DE0E13    ;
+00040448: 000E4F03    ;         lbu     t5, 0[t3]
+0004044C:             ;
+0004044C: 01EECFB3    ;         xor     t6, t4, t5
+00040450: 05AFCF93    ;         xori    t6, t6, PACKET_XOR_KEY
+00040454: 01F29C63    ;         bne     t0, t6, recv_packet_bad_checksum
+00040458:             ;
+00040458: 00032023    ;         sw      zero, [t1]
+0004045C: 00100513    ;         li      a0, 1
+00040460: 000E8593    ;         addi    a1, t4, 0
+00040464: 000F0613    ;         addi    a2, t5, 0
+00040468: 00008067    ;         ret
+0004046C:             ;
+0004046C:             ; recv_packet_bad_checksum:
+0004046C: 00032023    ;         sw      zero, [t1]
+00040470: 00000E17    ;         la      t3, packet_error_count
+00040474: 104E0E13    ;
+00040478: 000E2E83    ;         lw      t4, [t3]
+0004047C: 001E8E93    ;         addi    t4, t4, 1
+00040480: 01DE2023    ;         sw      t4, [t3]
+00040484:             ;
+00040484:             ; recv_packet_not_ready:
+00040484: 00000513    ;         li      a0, 0
+00040488: 00008067    ;         ret
+0004048C:             ;
+0004048C:             ;
+0004048C:             ; request_next_step:
+0004048C: FF810113    ;         addi    sp, sp, -8
+00040490: 00A12023    ;         sw      a0, 0[sp]
+00040494: 00112223    ;         sw      ra, 4[sp]
+00040498:             ;
+00040498: 01100513    ;         li      a0, PKT_RAND_REQ
+0004049C: 00012583    ;         lw      a1, 0[sp]
+000404A0: EBDFF0EF    ;         call    send_packet
+000404A4:             ;
+000404A4:             ; request_next_step_loop:
+000404A4: F11FF0EF    ;         call    recv_packet_poll
+000404A8: FE050EE3    ;         beqz    a0, request_next_step_loop
+000404AC:             ;
+000404AC: 02000293    ;         li      t0, PKT_STEP
+000404B0: FE559AE3    ;         bne     a1, t0, request_next_step_loop
+000404B4:             ;
+000404B4: 00060513    ;         addi    a0, a2, 0
+000404B8: 08C000EF    ;         call    is_game_key
+000404BC: FE0584E3    ;         beqz    a1, request_next_step_loop
+000404C0:             ;
+000404C0: 00412083    ;         lw      ra, 4[sp]
+000404C4: 00810113    ;         addi    sp, sp, 8
+000404C8: 00008067    ;         ret
+000404CC:             ;
+000404CC:             ;
+000404CC:             ; report_key_press:
+000404CC: FF810113    ;         addi    sp, sp, -8
+000404D0: 00A12023    ;         sw      a0, 0[sp]
+000404D4: 00112223    ;         sw      ra, 4[sp]
+000404D8:             ;
+000404D8: 01200513    ;         li      a0, PKT_KEY_PRESS
+000404DC: 00012583    ;         lw      a1, 0[sp]
+000404E0: E7DFF0EF    ;         call    send_packet
+000404E4:             ;
+000404E4: 00412083    ;         lw      ra, 4[sp]
+000404E8: 00810113    ;         addi    sp, sp, 8
+000404EC: 00008067    ;         ret
+000404F0:             ;
+000404F0:             ;
+000404F0:             ; report_result:
+000404F0: FF410113    ;         addi    sp, sp, -12
+000404F4: 00A12023    ;         sw      a0, 0[sp]
+000404F8: 00B12223    ;         sw      a1, 4[sp]
+000404FC: 00112423    ;         sw      ra, 8[sp]
+00040500:             ;
+00040500: 00012503    ;         lw      a0, 0[sp]
+00040504: 00412583    ;         lw      a1, 4[sp]
+00040508: E55FF0EF    ;         call    send_packet
+0004050C:             ;
+0004050C: 00812083    ;         lw      ra, 8[sp]
+00040510: 00C10113    ;         addi    sp, sp, 12
+00040514: 00008067    ;         ret
+00040518:             ;
+00040518:             ;
+00040518:             ; drain_network_queue:
+00040518: 00400893    ;         li      a7, ECALL_NET_RECV_BYTE
+0004051C: 00000073    ;         ecall
+00040520: FE059CE3    ;         bnez    a1, drain_network_queue
+00040524: 00008067    ;         ret
+00040528:             ;
+00040528:             ;
+00040528:             ; reset_packet_parser:
+00040528: 00000297    ;         la      t0, packet_rx_state
+0004052C: 04828293    ;
+00040530: 0002A023    ;         sw      zero, [t0]
+00040534: 00000297    ;         la      t0, packet_error_count
+00040538: 04028293    ;
+0004053C: 0002A023    ;         sw      zero, [t0]
+00040540: 00008067    ;         ret
+00040544:             ;
+00040544:             ;
+00040544:             ; is_game_key:
+00040544: 03100293    ;         li      t0, ASCII_ONE
+00040548: 00556A63    ;         bltu    a0, t0, is_game_key_no
+0004054C:             ;
+0004054C: 03500293    ;         li      t0, ASCII_FIVE
+00040550: 00557663    ;         bgeu    a0, t0, is_game_key_no
+00040554:             ;
+00040554: 00100593    ;         li      a1, 1
+00040558: 00008067    ;         ret
+0004055C:             ;
+0004055C:             ; is_game_key_no:
+0004055C: 00000593    ;         li      a1, 0
+00040560: 00008067    ;         ret
+00040564:             ;
+00040564:             ;
+00040564:             ; ;# ----------------------------------------------------
+00040564:             ; ;# Data
+00040564:             ; ;# ----------------------------------------------------
+00040564:             ;
+00040564:             ; simon_level:
+00040564: 00000000    ;         defw 0
+00040568:             ;
+00040568:             ; simon_index:
+00040568: 00000000    ;         defw 0
+0004056C:             ;
+0004056C:             ; simon_score:
+0004056C: 00000000    ;         defw 0
+00040570:             ;
+00040570:             ; packet_rx_state:
+00040570: 00000000    ;         defw 0
+00040574:             ;
+00040574:             ; packet_error_count:
+00040574: 00000000    ;         defw 0
+00040578:             ;
+00040578:             ; simon_sequence:
+00040578: 00 00 00 00 ;         defb 0,0,0,0
+0004057C:             ;
+0004057C:             ; packet_rx_type:
+0004057C: 00          ;         defb 0
+0004057D:             ;
+0004057D:             ; packet_rx_payload:
+0004057D: 00          ;         defb 0
+0004057E:             ;
+0004057E:             ; last_key:
+0004057E: 00          ;         defb 0
+0004057F:             ;
+0004057F:             ; data_pad:
+0004057F: 00          ;         defb 0
+00040580:             ;
+00040580:             ;
+00040580:             ; msg_start:
+00040580: 53 49 4D 4F ;         defb 'S','I','M','O','N',' ',' ','*','=','S','T','A','R','T',0
+00040584: 4E 20 20 2A ;
+00040588: 3D 53 54 41 ;
+0004058C: 52 54 00    ;
+0004058F:             ;
+0004058F:             ; msg_watch:
+0004058F: 57 41 54 43 ;         defb 'W','A','T','C','H',0
+00040593: 48 00       ;
+00040595:             ;
+00040595:             ; msg_key:
+00040595: 4B 45 59 20 ;         defb 'K','E','Y',' ',0
+00040599: 00          ;
+0004059A:             ;
+0004059A:             ; msg_turn:
+0004059A: 59 4F 55 52 ;         defb 'Y','O','U','R',' ','T','U','R','N',0
+0004059E: 20 54 55 52 ;
+000405A2: 4E 00       ;
+000405A4:             ;
+000405A4:             ; msg_ok_level:
+000405A4: 4F 4B 20 4C ;         defb 'O','K',' ','L','E','V','E','L',' ',0
+000405A8: 45 56 45 4C ;
+000405AC: 20 00       ;
+000405AE:             ;
+000405AE:             ; msg_win_score:
+000405AE: 57 49 4E 20 ;         defb 'W','I','N',' ','S','C','O','R','E',' ',0
+000405B2: 53 43 4F 52 ;
+000405B6: 45 20 00    ;
+000405B9:             ;
+000405B9:             ; msg_fail_score:
+000405B9: 46 41 49 4C ;         defb 'F','A','I','L',' ','S','C','O','R','E',' ',0
+000405BD: 20 53 43 4F ;
+000405C1: 52 45 20 00 ;
+000405C5:             ;
+000405C5:             ;
+000405C5:             ; stack_align_pad:
+000405C5: 00 00 00    ;         defb 0,0,0
+000405C8:             ;
+000405C8:             ;
+000405C8:             ; stack_limit:
+000405C8:             ;         defs    USER_STACK_BYTES
+000406C8:             ; stack_base:
+000406C8:             ;
 
 Symbol Table: Labels
 : ECALL_PRINT_CHAR                  00000000  Value
-: ECALL_READ_CLOCK_TERM             00000001  Value
-: ECALL_CLEAR_DISPLAY               00000002  Value
-: ECALL_READ_BUTTONS                00000003  Value
-: ECALL_READ_KEY                    00000004  Value
-: ECALL_NET_SEND_BYTE               00000005  Value
-: ECALL_NET_RECV_BYTE               00000006  Value
-: ECALL_NET_STATUS                  00000007  Value
-: ECALL_NET_CLEAR_ERRORS            00000008  Value
-: ECALL_SERVICE_COUNT               00000009  Value
+: ECALL_CLEAR_DISPLAY               00000001  Value
+: ECALL_READ_KEY                    00000002  Value
+: ECALL_NET_SEND_BYTE               00000003  Value
+: ECALL_NET_RECV_BYTE               00000004  Value
+: ECALL_NET_STATUS                  00000005  Value
+: ECALL_NET_CLEAR_ERRORS            00000006  Value
+: ECALL_GET_TICKS                   00000007  Value
+: ECALL_SERVICE_COUNT               00000008  Value
 : Port_area                         00010000  Value
 : LED_port                          00000000  Value
 : Buttons                           00000001  Value
@@ -1354,7 +1877,7 @@ Symbol Table: Labels
 : USER_UART_TX_IRQ_MASK             00000002  Value
 : USER_UART_ERR_IRQ_MASK            00000004  Value
 : USER_UART_IRQ_MASK                00000005  Value
-: KERNEL_IRQ_ENABLE_MASK            00000010  Value
+: KERNEL_IRQ_ENABLE_MASK            00000015  Value
 : PIN_FUNCTION                      00010708  Value
 : USER_OUTPUT_SOURCE                0001070C  Value
 : USER_UART_PIN_MASK                01800000  Value
@@ -1399,7 +1922,7 @@ Symbol Table: Labels
 : DEBOUNCE_MAX                      00000004  Value
 : QUEUE_SIZE                        00000010  Value
 : QUEUE_MASK                        0000000F  Value
-: USER_STACK_BYTES                  00000064  Value
+: USER_STACK_BYTES                  00000100  Value
 : MACHINE_STACK_BYTES               000001F4  Value
 : initialise                        00000000  Label
 : mhandler                          000000C4  Label
@@ -1410,74 +1933,144 @@ Symbol Table: Labels
 : trap_restore                      00000108  Label
 : ecall_handler                     00000120  Label
 : ecall_jump                        00000144  Label
-: external_interrupt_handler        00000168  Label
-: external_interrupt_check_uart     000001A8  Label
-: external_interrupt_done           000001C0  Label
-: ecall_0                           000001DC  Label
-: print_character                   000001DC  Label
-: write_data                        000001DC  Label
-: write_command                     000001E8  Label
-: lcd_write_byte                    000001F4  Label
-: lcd_wait_idle                     00000248  Label
-: lcd_wait_loop                     00000258  Label
-: lcd_delay                         00000298  Label
-: delay                             00000298  Label
-: read_clock_term                   000002A4  Label
-: clock_reset                       000002C4  Label
-: clear_display                     000002D4  Label
-: read_button                       000002F0  Label
-: init_keyboard                     000002FC  Label
-: handle_timer_irq                  00000320  Label
-: read_key                          00000364  Label
-: read_key_empty                    000003A8  Label
-: scan_keyboard                     000003B0  Label
-: scan_row_loop                     000003C8  Label
-: timer_debounce                    0000040C  Label
-: debounce_loop                     0000042C  Label
-: debounce_pressed                  00000438  Label
-: debounce_released                 00000478  Label
-: enqueue_char_inline               00000494  Label
-: enqueue_full                      000004EC  Label
-: enqueue_done                      000004FC  Label
-: debounce_next                     00000518  Label
-: key_count                         00000534  Label
-: key_count_end                     00000544  Label
-: key_stable                        00000544  Label
-: keymap                            00000548  Label
-: key_queue                         00000558  Label
-: queue_head                        00000568  Label
-: queue_tail                        0000056C  Label
-: queue_overflow                    00000570  Label
-: init_network_uart                 00000574  Label
-: init_network_uart_drain_rx        000005B0  Label
-: init_network_uart_enable_irqs     000005C4  Label
-: network_handle_uart_irq           000005C8  Label
-: network_irq_drain_rx              000005D4  Label
-: network_irq_record_errors         000005EC  Label
-: network_irq_done                  00000614  Label
-: network_enqueue_rx_byte           00000620  Label
-: network_enqueue_full              0000065C  Label
-: net_send_byte                     00000670  Label
-: net_send_wait_ready               00000674  Label
-: net_recv_byte                     00000688  Label
-: net_recv_empty                    000006C8  Label
-: net_status                        000006D4  Label
-: net_status_no_rx                  00000700  Label
-: net_status_no_tx_ready            0000070C  Label
-: net_status_no_overflow            00000720  Label
-: net_status_no_uart_overrun        0000073C  Label
-: net_status_done                   00000748  Label
-: net_clear_errors                  0000074C  Label
-: net_rx_queue                      00000778  Label
-: net_rx_head                       00000788  Label
-: net_rx_tail                       0000078C  Label
-: net_rx_overflow                   00000790  Label
-: net_uart_error_latch              00000794  Label
-: machine_stack_limit               00000798  Label
-: machine_stack_base                0000098C  Label
+: external_interrupt_handler        00000164  Label
+: external_interrupt_check_uart     000001A4  Label
+: external_interrupt_done           000001BC  Label
+: ecall_0                           000001D8  Label
+: print_character                   000001D8  Label
+: write_data                        000001D8  Label
+: write_command                     000001E4  Label
+: lcd_write_byte                    000001F0  Label
+: lcd_wait_idle                     00000244  Label
+: lcd_wait_loop                     00000254  Label
+: lcd_delay                         00000294  Label
+: delay                             00000294  Label
+: clear_display                     000002A0  Label
+: init_keyboard                     000002BC  Label
+: handle_timer_irq                  000002E0  Label
+: read_key                          00000328  Label
+: read_key_empty                    0000036C  Label
+: get_ticks                         00000374  Label
+: increment_kernel_ticks            00000384  Label
+: scan_keyboard                     0000039C  Label
+: scan_row_loop                     000003B4  Label
+: timer_debounce                    000003F8  Label
+: debounce_loop                     00000418  Label
+: debounce_pressed                  00000424  Label
+: debounce_released                 00000464  Label
+: enqueue_char_inline               00000480  Label
+: enqueue_full                      000004D8  Label
+: enqueue_done                      000004E8  Label
+: debounce_next                     00000504  Label
+: key_count                         00000520  Label
+: key_count_end                     00000530  Label
+: key_stable                        00000530  Label
+: keymap                            00000534  Label
+: key_queue                         00000544  Label
+: queue_head                        00000554  Label
+: queue_tail                        00000558  Label
+: queue_overflow                    0000055C  Label
+: kernel_ticks                      00000560  Label
+: init_network_uart                 00000564  Label
+: init_network_uart_drain_rx        000005A0  Label
+: init_network_uart_enable_irqs     000005B4  Label
+: network_handle_uart_irq           000005C0  Label
+: network_irq_drain_rx              000005CC  Label
+: network_irq_record_errors         000005E4  Label
+: network_irq_done                  0000060C  Label
+: network_enqueue_rx_byte           00000618  Label
+: network_enqueue_full              00000654  Label
+: net_send_byte                     00000668  Label
+: net_send_wait_ready               0000066C  Label
+: net_recv_byte                     00000680  Label
+: net_recv_empty                    000006C0  Label
+: net_status                        000006CC  Label
+: net_status_no_rx                  000006F8  Label
+: net_status_no_tx_ready            00000704  Label
+: net_status_no_overflow            00000718  Label
+: net_status_no_uart_overrun        00000734  Label
+: net_status_done                   00000740  Label
+: net_clear_errors                  00000744  Label
+: net_rx_queue                      00000770  Label
+: net_rx_head                       00000780  Label
+: net_rx_tail                       00000784  Label
+: net_rx_overflow                   00000788  Label
+: net_uart_error_latch              0000078C  Label
+: machine_stack_limit               00000790  Label
+: machine_stack_base                00000984  Label
 : user_code                         00040000  Label
-: main_loop                         00040010  Label
-: check_network_rx                  0004003C  Label
-: no_network_byte                   00040050  Label
-: stack_limit                       00040054  Label
-: stack_base                        000400B8  Label
+: MAX_LEVEL                         00000003  Value
+: KEY_START                         0000002A  Value
+: KEY_CANCEL                        00000043  Value
+: ASCII_ZERO                        00000030  Value
+: ASCII_ONE                         00000031  Value
+: ASCII_FIVE                        00000035  Value
+: PACKET_SOF                        000000A5  Value
+: PACKET_XOR_KEY                    0000005A  Value
+: PKT_START                         00000010  Value
+: PKT_RAND_REQ                      00000011  Value
+: PKT_KEY_PRESS                     00000012  Value
+: PKT_WIN                           00000013  Value
+: PKT_FAIL                          00000014  Value
+: PKT_STEP                          00000020  Value
+: DELAY_SHORT                       0000001E  Value
+: DELAY_KEY                         00000064  Value
+: DELAY_MESSAGE                     000000A0  Value
+: game_idle                         0004000C  Label
+: game_idle_loop                    0004001C  Label
+: game_start                        00040030  Label
+: round_add_step                    0004006C  Label
+: round_show_sequence               000400A8  Label
+: round_show_loop                   000400C8  Label
+: round_read_input                  00040128  Label
+: round_input_loop                  00040140  Label
+: round_success                     000401B4  Label
+: game_win                          000401EC  Label
+: game_fail                         00040214  Label
+: game_fail_score_ready             00040228  Label
+: lcd_show_message                  00040264  Label
+: lcd_show_key                      0004028C  Label
+: lcd_show_score                    000402BC  Label
+: lcd_print_z                       000402E8  Label
+: lcd_print_z_loop                  000402F4  Label
+: lcd_print_z_done                  0004030C  Label
+: lcd_print_digit                   00040318  Label
+: delay_ticks                       00040328  Label
+: delay_ticks_loop                  00040344  Label
+: send_packet                       0004035C  Label
+: recv_packet_poll                  000403B4  Label
+: recv_packet_have_byte             000403C8  Label
+: recv_packet_wait_sof              000403F0  Label
+: recv_packet_type                  00040404  Label
+: recv_packet_payload               0004041C  Label
+: recv_packet_checksum              00040434  Label
+: recv_packet_bad_checksum          0004046C  Label
+: recv_packet_not_ready             00040484  Label
+: request_next_step                 0004048C  Label
+: request_next_step_loop            000404A4  Label
+: report_key_press                  000404CC  Label
+: report_result                     000404F0  Label
+: drain_network_queue               00040518  Label
+: reset_packet_parser               00040528  Label
+: is_game_key                       00040544  Label
+: is_game_key_no                    0004055C  Label
+: simon_level                       00040564  Label
+: simon_index                       00040568  Label
+: simon_score                       0004056C  Label
+: packet_rx_state                   00040570  Label
+: packet_error_count                00040574  Label
+: simon_sequence                    00040578  Label
+: packet_rx_type                    0004057C  Label
+: packet_rx_payload                 0004057D  Label
+: last_key                          0004057E  Label
+: data_pad                          0004057F  Label
+: msg_start                         00040580  Label
+: msg_watch                         0004058F  Label
+: msg_key                           00040595  Label
+: msg_turn                          0004059A  Label
+: msg_ok_level                      000405A4  Label
+: msg_win_score                     000405AE  Label
+: msg_fail_score                    000405B9  Label
+: stack_align_pad                   000405C5  Label
+: stack_limit                       000405C8  Label
+: stack_base                        000406C8  Label

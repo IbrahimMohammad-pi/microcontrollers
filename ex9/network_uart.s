@@ -140,7 +140,7 @@ net_recv_byte:
 
         la      t2, net_rx_head
         lw      t3, [t2]
-        beq     t1, t3, net_recv_empty
+        beq     t1, t3, net_recv_poll_hardware
 
         la      t4, net_rx_queue
         add     t4, t4, t1
@@ -150,6 +150,16 @@ net_recv_byte:
         andi    t1, t1, NET_RX_QUEUE_MASK
         sw      t1, [t0]
 
+        li      a1, 1
+        ret
+
+net_recv_poll_hardware:
+        li      t0, UART_BASE
+        lw      t1, UART_STATUS[t0]
+        andi    t1, t1, UART_STATUS_RX_READY
+        beqz    t1, net_recv_empty
+
+        lw      a0, UART_RXDATA[t0]         ; fallback if IRQ delivery is missed
         li      a1, 1
         ret
 
@@ -177,6 +187,16 @@ net_status_no_rx:
         ori     a0, a0, NET_STATUS_TX_READY
 
 net_status_no_tx_ready:
+        andi    t2, t1, UART_STATUS_RX_READY
+        beqz    t2, net_status_no_uart_rx_ready
+        ori     a0, a0, NET_STATUS_UART_RX_READY
+
+net_status_no_uart_rx_ready:
+        andi    t2, t1, UART_STATUS_RX_PIN
+        beqz    t2, net_status_no_uart_rx_pin
+        ori     a0, a0, NET_STATUS_UART_RX_PIN
+
+net_status_no_uart_rx_pin:
         la      t2, net_rx_overflow
         lw      t3, [t2]
         beqz    t3, net_status_no_overflow

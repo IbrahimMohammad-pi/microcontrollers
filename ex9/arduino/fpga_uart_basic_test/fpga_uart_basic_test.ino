@@ -41,8 +41,12 @@ void loop() {
     printByte("FPGA -> Arduino", value);
 
     if (value == '?') {
-      fpga.write('R');
-      printByte("Arduino -> FPGA", 'R');
+      delay(100);
+      for (byte i = 0; i < 3; i++) {
+        fpga.write('R');
+        printByte("Arduino -> FPGA", 'R');
+        delay(60);
+      }
     }
 
     digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));

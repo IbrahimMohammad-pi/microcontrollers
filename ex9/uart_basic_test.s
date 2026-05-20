@@ -28,6 +28,7 @@ INCLUDE init.s
 KEY_PING                EQU 0x2A      ; '*'
 KEY_CLEAR               EQU 0x43      ; 'C'
 ASCII_QUESTION          EQU 0x3F      ; '?'
+REPLY_TIMEOUT_TICKS     EQU 400       ; 2 seconds at 5 ms/tick
 
 
 ;# ----------------------------------------------------
@@ -84,6 +85,7 @@ poll_keypad:
 poll_keypad_ping:
         li      a0, ASCII_QUESTION
         call    send_test_byte
+        call    wait_for_reply
         j       poll_keypad_done
 
 poll_keypad_clear:
@@ -114,6 +116,39 @@ send_test_byte:
 
         lw      ra, 4[sp]
         addi    sp, sp, 8
+        ret
+
+
+wait_for_reply:
+        addi    sp, sp, -4
+        sw      ra, 0[sp]
+
+        la      a0, msg_wait_rx
+        call    lcd_show_message
+
+        li      a7, ECALL_GET_TICKS
+        ecall
+        addi    t0, a0, REPLY_TIMEOUT_TICKS
+
+wait_for_reply_loop:
+        li      a7, ECALL_NET_RECV_BYTE
+        ecall
+        bnez    a1, wait_for_reply_got_byte
+
+        li      a7, ECALL_GET_TICKS
+        ecall
+        bltu    a0, t0, wait_for_reply_loop
+
+        la      a0, msg_no_rx
+        call    lcd_show_message
+        j       wait_for_reply_done
+
+wait_for_reply_got_byte:
+        call    show_rx_byte
+
+wait_for_reply_done:
+        lw      ra, 0[sp]
+        addi    sp, sp, 4
         ret
 
 
@@ -216,6 +251,15 @@ msg_tx:
 
 msg_rx:
         defb 'R','X',' ',0
+
+msg_wait_rx:
+        defb 'W','A','I','T',' ','R','X',0
+
+msg_no_rx:
+        defb 'N','O',' ','R','X',0
+
+stack_align_pad:
+        defb 0,0
 
 stack_limit:
         defs    USER_STACK_BYTES

@@ -1203,6 +1203,7 @@ KMD
 00040000:             ; KEY_PING                EQU 0x2A      ; '*'
 00040000:             ; KEY_CLEAR               EQU 0x43      ; 'C'
 00040000:             ; ASCII_QUESTION          EQU 0x3F      ; '?'
+00040000:             ; REPLY_TIMEOUT_TICKS     EQU 400       ; 2 seconds at 5 ms/tick
 00040000:             ;
 00040000:             ;
 00040000:             ; ;# ----------------------------------------------------
@@ -1210,8 +1211,8 @@ KMD
 00040000:             ; ;# ----------------------------------------------------
 00040000:             ;
 00040000: 00000117    ;         la      sp, stack_base
-00040004: 2A010113    ;
-00040008: 0AC000EF    ;         call    show_ready
+00040004: 30C10113    ;
+00040008: 108000EF    ;         call    show_ready
 0004000C:             ;
 0004000C:             ; main_loop:
 0004000C: 00C000EF    ;         call    poll_rx_byte
@@ -1231,7 +1232,7 @@ KMD
 00040024: 00000073    ;         ecall
 00040028: 00058463    ;         beqz    a1, poll_rx_done
 0004002C:             ;
-0004002C: 0D8000EF    ;         call    show_rx_byte
+0004002C: 134000EF    ;         call    show_rx_byte
 00040030:             ;
 00040030:             ; poll_rx_done:
 00040030: 00012083    ;         lw      ra, 0[sp]
@@ -1245,163 +1246,210 @@ KMD
 00040044:             ;
 00040044: 00200893    ;         li      a7, ECALL_READ_KEY
 00040048: 00000073    ;         ecall
-0004004C: 02050A63    ;         beqz    a0, poll_keypad_done
+0004004C: 02050C63    ;         beqz    a0, poll_keypad_done
 00040050:             ;
 00040050: 04300293    ;         li      t0, KEY_CLEAR
-00040054: 02550063    ;         beq     a0, t0, poll_keypad_clear
+00040054: 02550263    ;         beq     a0, t0, poll_keypad_clear
 00040058:             ;
 00040058: 02A00293    ;         li      t0, KEY_PING
 0004005C: 00550663    ;         beq     a0, t0, poll_keypad_ping
 00040060:             ;
 00040060:             ;         ; Any other key is sent raw, which is handy for quick scope tests.
-00040060: 02C000EF    ;         call    send_test_byte
-00040064: 01C0006F    ;         j       poll_keypad_done
+00040060: 030000EF    ;         call    send_test_byte
+00040064: 0200006F    ;         j       poll_keypad_done
 00040068:             ;
 00040068:             ; poll_keypad_ping:
 00040068: 03F00513    ;         li      a0, ASCII_QUESTION
-0004006C: 020000EF    ;         call    send_test_byte
-00040070: 0100006F    ;         j       poll_keypad_done
-00040074:             ;
-00040074:             ; poll_keypad_clear:
-00040074: 00600893    ;         li      a7, ECALL_NET_CLEAR_ERRORS
-00040078: 00000073    ;         ecall
-0004007C: 038000EF    ;         call    show_ready
-00040080:             ;
-00040080:             ; poll_keypad_done:
-00040080: 00012083    ;         lw      ra, 0[sp]
-00040084: 00410113    ;         addi    sp, sp, 4
-00040088: 00008067    ;         ret
-0004008C:             ;
-0004008C:             ;
-0004008C:             ; ;# ----------------------------------------------------
-0004008C:             ; ;# UART helpers
-0004008C:             ; ;# ----------------------------------------------------
-0004008C:             ;
-0004008C:             ; send_test_byte:
-0004008C: FF810113    ;         addi    sp, sp, -8
-00040090: 00A12023    ;         sw      a0, 0[sp]
-00040094: 00112223    ;         sw      ra, 4[sp]
-00040098:             ;
-00040098: 00300893    ;         li      a7, ECALL_NET_SEND_BYTE
-0004009C: 00000073    ;         ecall
-000400A0:             ;
-000400A0: 00012503    ;         lw      a0, 0[sp]
-000400A4: 030000EF    ;         call    show_tx_byte
-000400A8:             ;
-000400A8: 00412083    ;         lw      ra, 4[sp]
-000400AC: 00810113    ;         addi    sp, sp, 8
-000400B0: 00008067    ;         ret
-000400B4:             ;
-000400B4:             ;
-000400B4:             ; ;# ----------------------------------------------------
-000400B4:             ; ;# LCD helpers
-000400B4:             ; ;# ----------------------------------------------------
-000400B4:             ;
-000400B4:             ; show_ready:
-000400B4: FFC10113    ;         addi    sp, sp, -4
-000400B8: 00112023    ;         sw      ra, 0[sp]
-000400BC:             ;
-000400BC: 00000517    ;         la      a0, msg_ready
-000400C0: 0D050513    ;
-000400C4: 070000EF    ;         call    lcd_show_message
-000400C8:             ;
-000400C8: 00012083    ;         lw      ra, 0[sp]
-000400CC: 00410113    ;         addi    sp, sp, 4
-000400D0: 00008067    ;         ret
-000400D4:             ;
-000400D4:             ;
-000400D4:             ; show_tx_byte:
-000400D4: FF810113    ;         addi    sp, sp, -8
-000400D8: 00A12023    ;         sw      a0, 0[sp]
-000400DC: 00112223    ;         sw      ra, 4[sp]
-000400E0:             ;
-000400E0: 00000517    ;         la      a0, msg_tx
-000400E4: 0B850513    ;
-000400E8: 04C000EF    ;         call    lcd_show_message
-000400EC:             ;
-000400EC: 00012503    ;         lw      a0, 0[sp]
-000400F0: 00000893    ;         li      a7, ECALL_PRINT_CHAR
-000400F4: 00000073    ;         ecall
-000400F8:             ;
-000400F8: 00412083    ;         lw      ra, 4[sp]
-000400FC: 00810113    ;         addi    sp, sp, 8
-00040100: 00008067    ;         ret
+0004006C: 024000EF    ;         call    send_test_byte
+00040070: 048000EF    ;         call    wait_for_reply
+00040074: 0100006F    ;         j       poll_keypad_done
+00040078:             ;
+00040078:             ; poll_keypad_clear:
+00040078: 00600893    ;         li      a7, ECALL_NET_CLEAR_ERRORS
+0004007C: 00000073    ;         ecall
+00040080: 090000EF    ;         call    show_ready
+00040084:             ;
+00040084:             ; poll_keypad_done:
+00040084: 00012083    ;         lw      ra, 0[sp]
+00040088: 00410113    ;         addi    sp, sp, 4
+0004008C: 00008067    ;         ret
+00040090:             ;
+00040090:             ;
+00040090:             ; ;# ----------------------------------------------------
+00040090:             ; ;# UART helpers
+00040090:             ; ;# ----------------------------------------------------
+00040090:             ;
+00040090:             ; send_test_byte:
+00040090: FF810113    ;         addi    sp, sp, -8
+00040094: 00A12023    ;         sw      a0, 0[sp]
+00040098: 00112223    ;         sw      ra, 4[sp]
+0004009C:             ;
+0004009C: 00300893    ;         li      a7, ECALL_NET_SEND_BYTE
+000400A0: 00000073    ;         ecall
+000400A4:             ;
+000400A4: 00012503    ;         lw      a0, 0[sp]
+000400A8: 088000EF    ;         call    show_tx_byte
+000400AC:             ;
+000400AC: 00412083    ;         lw      ra, 4[sp]
+000400B0: 00810113    ;         addi    sp, sp, 8
+000400B4: 00008067    ;         ret
+000400B8:             ;
+000400B8:             ;
+000400B8:             ; wait_for_reply:
+000400B8: FFC10113    ;         addi    sp, sp, -4
+000400BC: 00112023    ;         sw      ra, 0[sp]
+000400C0:             ;
+000400C0: 00000517    ;         la      a0, msg_wait_rx
+000400C4: 13C50513    ;
+000400C8: 0C8000EF    ;         call    lcd_show_message
+000400CC:             ;
+000400CC: 00700893    ;         li      a7, ECALL_GET_TICKS
+000400D0: 00000073    ;         ecall
+000400D4: 19050293    ;         addi    t0, a0, REPLY_TIMEOUT_TICKS
+000400D8:             ;
+000400D8:             ; wait_for_reply_loop:
+000400D8: 00400893    ;         li      a7, ECALL_NET_RECV_BYTE
+000400DC: 00000073    ;         ecall
+000400E0: 02059063    ;         bnez    a1, wait_for_reply_got_byte
+000400E4:             ;
+000400E4: 00700893    ;         li      a7, ECALL_GET_TICKS
+000400E8: 00000073    ;         ecall
+000400EC: FE5566E3    ;         bltu    a0, t0, wait_for_reply_loop
+000400F0:             ;
+000400F0: 00000517    ;         la      a0, msg_no_rx
+000400F4: 11450513    ;
+000400F8: 098000EF    ;         call    lcd_show_message
+000400FC: 0080006F    ;         j       wait_for_reply_done
+00040100:             ;
+00040100:             ; wait_for_reply_got_byte:
+00040100: 060000EF    ;         call    show_rx_byte
 00040104:             ;
-00040104:             ;
-00040104:             ; show_rx_byte:
-00040104: FF810113    ;         addi    sp, sp, -8
-00040108: 00A12023    ;         sw      a0, 0[sp]
-0004010C: 00112223    ;         sw      ra, 4[sp]
+00040104:             ; wait_for_reply_done:
+00040104: 00012083    ;         lw      ra, 0[sp]
+00040108: 00410113    ;         addi    sp, sp, 4
+0004010C: 00008067    ;         ret
 00040110:             ;
-00040110: 00000517    ;         la      a0, msg_rx
-00040114: 08C50513    ;
-00040118: 01C000EF    ;         call    lcd_show_message
-0004011C:             ;
-0004011C: 00012503    ;         lw      a0, 0[sp]
-00040120: 00000893    ;         li      a7, ECALL_PRINT_CHAR
-00040124: 00000073    ;         ecall
-00040128:             ;
-00040128: 00412083    ;         lw      ra, 4[sp]
-0004012C: 00810113    ;         addi    sp, sp, 8
-00040130: 00008067    ;         ret
-00040134:             ;
-00040134:             ;
-00040134:             ; lcd_show_message:
-00040134: FF810113    ;         addi    sp, sp, -8
-00040138: 00A12023    ;         sw      a0, 0[sp]
-0004013C: 00112223    ;         sw      ra, 4[sp]
-00040140:             ;
-00040140: 00100893    ;         li      a7, ECALL_CLEAR_DISPLAY
-00040144: 00000073    ;         ecall
+00040110:             ;
+00040110:             ; ;# ----------------------------------------------------
+00040110:             ; ;# LCD helpers
+00040110:             ; ;# ----------------------------------------------------
+00040110:             ;
+00040110:             ; show_ready:
+00040110: FFC10113    ;         addi    sp, sp, -4
+00040114: 00112023    ;         sw      ra, 0[sp]
+00040118:             ;
+00040118: 00000517    ;         la      a0, msg_ready
+0004011C: 0D050513    ;
+00040120: 070000EF    ;         call    lcd_show_message
+00040124:             ;
+00040124: 00012083    ;         lw      ra, 0[sp]
+00040128: 00410113    ;         addi    sp, sp, 4
+0004012C: 00008067    ;         ret
+00040130:             ;
+00040130:             ;
+00040130:             ; show_tx_byte:
+00040130: FF810113    ;         addi    sp, sp, -8
+00040134: 00A12023    ;         sw      a0, 0[sp]
+00040138: 00112223    ;         sw      ra, 4[sp]
+0004013C:             ;
+0004013C: 00000517    ;         la      a0, msg_tx
+00040140: 0B850513    ;
+00040144: 04C000EF    ;         call    lcd_show_message
 00040148:             ;
 00040148: 00012503    ;         lw      a0, 0[sp]
-0004014C: 010000EF    ;         call    lcd_print_z
-00040150:             ;
-00040150: 00412083    ;         lw      ra, 4[sp]
-00040154: 00810113    ;         addi    sp, sp, 8
-00040158: 00008067    ;         ret
-0004015C:             ;
-0004015C:             ;
-0004015C:             ; lcd_print_z:
-0004015C: FFC10113    ;         addi    sp, sp, -4
-00040160: 00112023    ;         sw      ra, 0[sp]
-00040164: 00050293    ;         addi    t0, a0, 0
-00040168:             ;
-00040168:             ; lcd_print_z_loop:
-00040168: 0002C503    ;         lbu     a0, 0[t0]
-0004016C: 00050A63    ;         beqz    a0, lcd_print_z_done
-00040170:             ;
-00040170: 00000893    ;         li      a7, ECALL_PRINT_CHAR
-00040174: 00000073    ;         ecall
+0004014C: 00000893    ;         li      a7, ECALL_PRINT_CHAR
+00040150: 00000073    ;         ecall
+00040154:             ;
+00040154: 00412083    ;         lw      ra, 4[sp]
+00040158: 00810113    ;         addi    sp, sp, 8
+0004015C: 00008067    ;         ret
+00040160:             ;
+00040160:             ;
+00040160:             ; show_rx_byte:
+00040160: FF810113    ;         addi    sp, sp, -8
+00040164: 00A12023    ;         sw      a0, 0[sp]
+00040168: 00112223    ;         sw      ra, 4[sp]
+0004016C:             ;
+0004016C: 00000517    ;         la      a0, msg_rx
+00040170: 08C50513    ;
+00040174: 01C000EF    ;         call    lcd_show_message
 00040178:             ;
-00040178: 00128293    ;         addi    t0, t0, 1
-0004017C: FEDFF06F    ;         j       lcd_print_z_loop
-00040180:             ;
-00040180:             ; lcd_print_z_done:
-00040180: 00012083    ;         lw      ra, 0[sp]
-00040184: 00410113    ;         addi    sp, sp, 4
-00040188: 00008067    ;         ret
-0004018C:             ;
-0004018C:             ;
-0004018C:             ; ;# ----------------------------------------------------
-0004018C:             ; ;# Data
-0004018C:             ; ;# ----------------------------------------------------
-0004018C:             ;
-0004018C:             ; msg_ready:
-0004018C: 52 58 20 54 ;         defb 'R','X',' ','T','E','S','T',' ','*','=','?',0
-00040190: 45 53 54 20 ;
-00040194: 2A 3D 3F 00 ;
-00040198:             ;
-00040198:             ; msg_tx:
-00040198: 54 58 20 00 ;         defb 'T','X',' ',0
+00040178: 00012503    ;         lw      a0, 0[sp]
+0004017C: 00000893    ;         li      a7, ECALL_PRINT_CHAR
+00040180: 00000073    ;         ecall
+00040184:             ;
+00040184: 00412083    ;         lw      ra, 4[sp]
+00040188: 00810113    ;         addi    sp, sp, 8
+0004018C: 00008067    ;         ret
+00040190:             ;
+00040190:             ;
+00040190:             ; lcd_show_message:
+00040190: FF810113    ;         addi    sp, sp, -8
+00040194: 00A12023    ;         sw      a0, 0[sp]
+00040198: 00112223    ;         sw      ra, 4[sp]
 0004019C:             ;
-0004019C:             ; msg_rx:
-0004019C: 52 58 20 00 ;         defb 'R','X',' ',0
-000401A0:             ;
-000401A0:             ; stack_limit:
-000401A0:             ;         defs    USER_STACK_BYTES
-000402A0:             ; stack_base:
-000402A0:             ;
+0004019C: 00100893    ;         li      a7, ECALL_CLEAR_DISPLAY
+000401A0: 00000073    ;         ecall
+000401A4:             ;
+000401A4: 00012503    ;         lw      a0, 0[sp]
+000401A8: 010000EF    ;         call    lcd_print_z
+000401AC:             ;
+000401AC: 00412083    ;         lw      ra, 4[sp]
+000401B0: 00810113    ;         addi    sp, sp, 8
+000401B4: 00008067    ;         ret
+000401B8:             ;
+000401B8:             ;
+000401B8:             ; lcd_print_z:
+000401B8: FFC10113    ;         addi    sp, sp, -4
+000401BC: 00112023    ;         sw      ra, 0[sp]
+000401C0: 00050293    ;         addi    t0, a0, 0
+000401C4:             ;
+000401C4:             ; lcd_print_z_loop:
+000401C4: 0002C503    ;         lbu     a0, 0[t0]
+000401C8: 00050A63    ;         beqz    a0, lcd_print_z_done
+000401CC:             ;
+000401CC: 00000893    ;         li      a7, ECALL_PRINT_CHAR
+000401D0: 00000073    ;         ecall
+000401D4:             ;
+000401D4: 00128293    ;         addi    t0, t0, 1
+000401D8: FEDFF06F    ;         j       lcd_print_z_loop
+000401DC:             ;
+000401DC:             ; lcd_print_z_done:
+000401DC: 00012083    ;         lw      ra, 0[sp]
+000401E0: 00410113    ;         addi    sp, sp, 4
+000401E4: 00008067    ;         ret
+000401E8:             ;
+000401E8:             ;
+000401E8:             ; ;# ----------------------------------------------------
+000401E8:             ; ;# Data
+000401E8:             ; ;# ----------------------------------------------------
+000401E8:             ;
+000401E8:             ; msg_ready:
+000401E8: 52 58 20 54 ;         defb 'R','X',' ','T','E','S','T',' ','*','=','?',0
+000401EC: 45 53 54 20 ;
+000401F0: 2A 3D 3F 00 ;
+000401F4:             ;
+000401F4:             ; msg_tx:
+000401F4: 54 58 20 00 ;         defb 'T','X',' ',0
+000401F8:             ;
+000401F8:             ; msg_rx:
+000401F8: 52 58 20 00 ;         defb 'R','X',' ',0
+000401FC:             ;
+000401FC:             ; msg_wait_rx:
+000401FC: 57 41 49 54 ;         defb 'W','A','I','T',' ','R','X',0
+00040200: 20 52 58 00 ;
+00040204:             ;
+00040204:             ; msg_no_rx:
+00040204: 4E 4F 20 52 ;         defb 'N','O',' ','R','X',0
+00040208: 58 00       ;
+0004020A:             ;
+0004020A:             ; stack_align_pad:
+0004020A: 00 00       ;         defb 0,0
+0004020C:             ;
+0004020C:             ; stack_limit:
+0004020C:             ;         defs    USER_STACK_BYTES
+0004030C:             ; stack_base:
+0004030C:             ;
 
 Symbol Table: Labels
 : ECALL_PRINT_CHAR                  00000000  Value
@@ -1583,23 +1631,31 @@ Symbol Table: Labels
 : KEY_PING                          0000002A  Value
 : KEY_CLEAR                         00000043  Value
 : ASCII_QUESTION                    0000003F  Value
+: REPLY_TIMEOUT_TICKS               00000190  Value
 : main_loop                         0004000C  Label
 : poll_rx_byte                      00040018  Label
 : poll_rx_done                      00040030  Label
 : poll_keypad                       0004003C  Label
 : poll_keypad_ping                  00040068  Label
-: poll_keypad_clear                 00040074  Label
-: poll_keypad_done                  00040080  Label
-: send_test_byte                    0004008C  Label
-: show_ready                        000400B4  Label
-: show_tx_byte                      000400D4  Label
-: show_rx_byte                      00040104  Label
-: lcd_show_message                  00040134  Label
-: lcd_print_z                       0004015C  Label
-: lcd_print_z_loop                  00040168  Label
-: lcd_print_z_done                  00040180  Label
-: msg_ready                         0004018C  Label
-: msg_tx                            00040198  Label
-: msg_rx                            0004019C  Label
-: stack_limit                       000401A0  Label
-: stack_base                        000402A0  Label
+: poll_keypad_clear                 00040078  Label
+: poll_keypad_done                  00040084  Label
+: send_test_byte                    00040090  Label
+: wait_for_reply                    000400B8  Label
+: wait_for_reply_loop               000400D8  Label
+: wait_for_reply_got_byte           00040100  Label
+: wait_for_reply_done               00040104  Label
+: show_ready                        00040110  Label
+: show_tx_byte                      00040130  Label
+: show_rx_byte                      00040160  Label
+: lcd_show_message                  00040190  Label
+: lcd_print_z                       000401B8  Label
+: lcd_print_z_loop                  000401C4  Label
+: lcd_print_z_done                  000401DC  Label
+: msg_ready                         000401E8  Label
+: msg_tx                            000401F4  Label
+: msg_rx                            000401F8  Label
+: msg_wait_rx                       000401FC  Label
+: msg_no_rx                         00040204  Label
+: stack_align_pad                   0004020A  Label
+: stack_limit                       0004020C  Label
+: stack_base                        0004030C  Label

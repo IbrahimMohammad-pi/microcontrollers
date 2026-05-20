@@ -17,8 +17,6 @@ const byte PKT_WIN = 0x13;
 const byte PKT_FAIL = 0x14;
 
 const byte PKT_STEP = 0x20;
-const byte PKT_ACK = 0x21;
-const byte PKT_ERROR = 0x22;
 
 const char SIMON_KEYS[] = {'1', '2', '3', '4'};
 
@@ -51,7 +49,6 @@ void handlePacket(byte type, byte payload) {
   if (type == PKT_START) {
     rng ^= micros();
     Serial.println("START");
-    sendPacket(PKT_ACK, PKT_START);
   } else if (type == PKT_RAND_REQ) {
     byte key = randomSimonKey();
     Serial.print("LEVEL ");
@@ -65,15 +62,12 @@ void handlePacket(byte type, byte payload) {
   } else if (type == PKT_WIN) {
     Serial.print("WIN SCORE ");
     Serial.println(payload);
-    sendPacket(PKT_ACK, PKT_WIN);
   } else if (type == PKT_FAIL) {
     Serial.print("FAIL SCORE ");
     Serial.println(payload);
-    sendPacket(PKT_ACK, PKT_FAIL);
   } else {
     Serial.print("UNKNOWN 0x");
     Serial.println(type, HEX);
-    sendPacket(PKT_ERROR, type);
   }
 }
 
@@ -93,7 +87,6 @@ void consumeByte(byte value) {
       handlePacket(rxType, rxPayload);
     } else {
       Serial.println("BAD CHECKSUM");
-      sendPacket(PKT_ERROR, rxType);
     }
     rxState = 0;
   }

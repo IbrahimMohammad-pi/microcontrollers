@@ -107,10 +107,11 @@ MIE_MEIE                 EQU 0x800
 USER_UART_RX_IRQ_MASK    EQU 0x01
 USER_UART_TX_IRQ_MASK    EQU 0x02
 USER_UART_ERR_IRQ_MASK   EQU 0x04
-USER_UART_IRQ_MASK       EQU 0x05
-; Enable timer, UART RX-ready, and UART error interrupts.
+USER_UART_IRQ_MASK       EQU 0x01
+; Enable timer and UART RX-ready interrupts.
+; UART sticky errors remain visible through ECALL_NET_STATUS/CLEAR_ERRORS.
 ; TX-ready stays disabled because it is high whenever the transmitter is idle.
-KERNEL_IRQ_ENABLE_MASK   EQU 0x15
+KERNEL_IRQ_ENABLE_MASK   EQU 0x11
 
 
 ;# ----------------------------------------------------
@@ -141,9 +142,9 @@ UART_CTRL_LOOPBACK       EQU 0x0001
 UART_CTRL_IRQ_RX         EQU 0x0100
 UART_CTRL_IRQ_TX         EQU 0x0200
 UART_CTRL_IRQ_ERR        EQU 0x0400
-UART_CTRL_RUNTIME        EQU 0x0500
+UART_CTRL_RUNTIME        EQU 0x0100
 UART_CTRL_CLEAR_ONLY     EQU 0x0001_0000
-UART_CTRL_CLEAR_ERRORS   EQU 0x0001_0500
+UART_CTRL_CLEAR_ERRORS   EQU 0x0001_0100
 
 NET_RX_QUEUE_SIZE        EQU 16
 NET_RX_QUEUE_MASK        EQU 15

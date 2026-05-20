@@ -152,10 +152,11 @@ KMD
 00000000:             ; USER_UART_RX_IRQ_MASK    EQU 0x01
 00000000:             ; USER_UART_TX_IRQ_MASK    EQU 0x02
 00000000:             ; USER_UART_ERR_IRQ_MASK   EQU 0x04
-00000000:             ; USER_UART_IRQ_MASK       EQU 0x05
-00000000:             ; ; Enable timer, UART RX-ready, and UART error interrupts.
+00000000:             ; USER_UART_IRQ_MASK       EQU 0x01
+00000000:             ; ; Enable timer and UART RX-ready interrupts.
+00000000:             ; ; UART sticky errors remain visible through ECALL_NET_STATUS/CLEAR_ERRORS.
 00000000:             ; ; TX-ready stays disabled because it is high whenever the transmitter is idle.
-00000000:             ; KERNEL_IRQ_ENABLE_MASK   EQU 0x15
+00000000:             ; KERNEL_IRQ_ENABLE_MASK   EQU 0x11
 00000000:             ;
 00000000:             ;
 00000000:             ; ;# ----------------------------------------------------
@@ -186,9 +187,9 @@ KMD
 00000000:             ; UART_CTRL_IRQ_RX         EQU 0x0100
 00000000:             ; UART_CTRL_IRQ_TX         EQU 0x0200
 00000000:             ; UART_CTRL_IRQ_ERR        EQU 0x0400
-00000000:             ; UART_CTRL_RUNTIME        EQU 0x0500
+00000000:             ; UART_CTRL_RUNTIME        EQU 0x0100
 00000000:             ; UART_CTRL_CLEAR_ONLY     EQU 0x0001_0000
-00000000:             ; UART_CTRL_CLEAR_ERRORS   EQU 0x0001_0500
+00000000:             ; UART_CTRL_CLEAR_ERRORS   EQU 0x0001_0100
 00000000:             ;
 00000000:             ; NET_RX_QUEUE_SIZE        EQU 16
 00000000:             ; NET_RX_QUEUE_MASK        EQU 15
@@ -271,7 +272,7 @@ KMD
 00000074:             ;
 00000074: 000103B7    ;         li      t2, INTERRUPT_CONTROLLER_BASE
 00000078: 40038393    ;
-0000007C: 01500293    ;         li      t0, KERNEL_IRQ_ENABLE_MASK
+0000007C: 01100293    ;         li      t0, KERNEL_IRQ_ENABLE_MASK
 00000080: 0053A223    ;         sw      t0, INTERRUPT_ENABLES[t2]
 00000084:             ;
 00000084: 000022B7    ;         li      t0, MSTATUS_MPP_MASK
@@ -419,7 +420,7 @@ KMD
 000001A4: 000102B7    ;         li      t0, INTERRUPT_CONTROLLER_BASE
 000001A8: 40028293    ;
 000001AC: 0082A303    ;         lw      t1, INTERRUPT_REQUESTS[t0]
-000001B0: 00537293    ;         andi    t0, t1, USER_UART_IRQ_MASK
+000001B0: 00137293    ;         andi    t0, t1, USER_UART_IRQ_MASK
 000001B4: 00028463    ;         beqz    t0, external_interrupt_done
 000001B8:             ;
 000001B8: 408000EF    ;         call    network_handle_uart_irq
@@ -980,9 +981,8 @@ KMD
 000005B0: FF1FF06F    ;         j       init_network_uart_drain_rx
 000005B4:             ;
 000005B4:             ; init_network_uart_enable_irqs:
-000005B4: 50000313    ;         li      t1, UART_CTRL_RUNTIME
-000005B8: 0062A623    ;         sw      t1, UART_CONTROL[t0]        ; enable RX + error IRQs, leave TX-ready IRQ disabl
-                      ; ed
+000005B4: 10000313    ;         li      t1, UART_CTRL_RUNTIME
+000005B8: 0062A623    ;         sw      t1, UART_CONTROL[t0]        ; enable RX IRQ, leave TX-ready/error IRQs disabled
 000005BC:             ;
 000005BC: 00008067    ;         ret
 000005C0:             ;
@@ -1017,8 +1017,9 @@ KMD
 000005FC: 01EEA023    ;         sw      t5, [t4]
 00000600:             ;
 00000600: 00010E37    ;         li      t3, UART_CTRL_CLEAR_ERRORS
-00000604: 500E0E13    ;
-00000608: 01C2A623    ;         sw      t3, UART_CONTROL[t0]        ; preserve RX/error IRQ enables
+00000604: 100E0E13    ;
+00000608: 01C2A623    ;         sw      t3, UART_CONTROL[t0]        ; preserve RX IRQ enable while clearing sticky erro
+                      ; rs
 0000060C:             ;
 0000060C:             ; network_irq_done:
 0000060C: 00012083    ;         lw      ra, 0[sp]
@@ -1154,7 +1155,7 @@ KMD
 0000075C:             ;
 0000075C: 000202B7    ;         li      t0, UART_BASE
 00000760: 00010337    ;         li      t1, UART_CTRL_CLEAR_ERRORS
-00000764: 50030313    ;
+00000764: 10030313    ;
 00000768: 0062A623    ;         sw      t1, UART_CONTROL[t0]
 0000076C:             ;
 0000076C: 00008067    ;         ret
@@ -1876,8 +1877,8 @@ Symbol Table: Labels
 : USER_UART_RX_IRQ_MASK             00000001  Value
 : USER_UART_TX_IRQ_MASK             00000002  Value
 : USER_UART_ERR_IRQ_MASK            00000004  Value
-: USER_UART_IRQ_MASK                00000005  Value
-: KERNEL_IRQ_ENABLE_MASK            00000015  Value
+: USER_UART_IRQ_MASK                00000001  Value
+: KERNEL_IRQ_ENABLE_MASK            00000011  Value
 : PIN_FUNCTION                      00010708  Value
 : USER_OUTPUT_SOURCE                0001070C  Value
 : USER_UART_PIN_MASK                01800000  Value
@@ -1897,9 +1898,9 @@ Symbol Table: Labels
 : UART_CTRL_IRQ_RX                  00000100  Value
 : UART_CTRL_IRQ_TX                  00000200  Value
 : UART_CTRL_IRQ_ERR                 00000400  Value
-: UART_CTRL_RUNTIME                 00000500  Value
+: UART_CTRL_RUNTIME                 00000100  Value
 : UART_CTRL_CLEAR_ONLY              00010000  Value
-: UART_CTRL_CLEAR_ERRORS            00010500  Value
+: UART_CTRL_CLEAR_ERRORS            00010100  Value
 : NET_RX_QUEUE_SIZE                 00000010  Value
 : NET_RX_QUEUE_MASK                 0000000F  Value
 : NET_STATUS_RX_AVAILABLE           00000001  Value

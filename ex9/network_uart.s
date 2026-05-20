@@ -51,7 +51,7 @@ init_network_uart_drain_rx:
 
 init_network_uart_enable_irqs:
         li      t1, UART_CTRL_RUNTIME
-        sw      t1, UART_CONTROL[t0]        ; enable RX + error IRQs, leave TX-ready IRQ disabled
+        sw      t1, UART_CONTROL[t0]        ; enable RX IRQ, leave TX-ready/error IRQs disabled
 
         ret
 
@@ -85,7 +85,7 @@ network_irq_record_errors:
         sw      t5, [t4]
 
         li      t3, UART_CTRL_CLEAR_ERRORS
-        sw      t3, UART_CONTROL[t0]        ; preserve RX/error IRQ enables
+        sw      t3, UART_CONTROL[t0]        ; preserve RX IRQ enable while clearing sticky errors
 
 network_irq_done:
         lw      ra, 0[sp]

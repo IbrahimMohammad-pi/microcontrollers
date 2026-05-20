@@ -217,9 +217,6 @@ msg_tx:
 msg_rx:
         defb 'R','X',' ',0
 
-stack_align_pad:
-        defb 0
-
 stack_limit:
         defs    USER_STACK_BYTES
 stack_base:

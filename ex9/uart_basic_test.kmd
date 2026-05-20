@@ -1210,7 +1210,7 @@ KMD
 00040000:             ; ;# ----------------------------------------------------
 00040000:             ;
 00040000: 00000117    ;         la      sp, stack_base
-00040004: 2A110113    ;
+00040004: 2A010113    ;
 00040008: 0AC000EF    ;         call    show_ready
 0004000C:             ;
 0004000C:             ; main_loop:
@@ -1398,13 +1398,10 @@ KMD
 0004019C:             ; msg_rx:
 0004019C: 52 58 20 00 ;         defb 'R','X',' ',0
 000401A0:             ;
-000401A0:             ; stack_align_pad:
-000401A0: 00          ;         defb 0
-000401A1:             ;
-000401A1:             ; stack_limit:
-000401A1:             ;         defs    USER_STACK_BYTES
-000402A1:             ; stack_base:
-000402A1:             ;
+000401A0:             ; stack_limit:
+000401A0:             ;         defs    USER_STACK_BYTES
+000402A0:             ; stack_base:
+000402A0:             ;
 
 Symbol Table: Labels
 : ECALL_PRINT_CHAR                  00000000  Value
@@ -1604,6 +1601,5 @@ Symbol Table: Labels
 : msg_ready                         0004018C  Label
 : msg_tx                            00040198  Label
 : msg_rx                            0004019C  Label
-: stack_align_pad                   000401A0  Label
-: stack_limit                       000401A1  Label
-: stack_base                        000402A1  Label
+: stack_limit                       000401A0  Label
+: stack_base                        000402A0  Label
